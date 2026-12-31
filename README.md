@@ -106,4 +106,8 @@ python3 -m unittest discover -s tests
 agy plugin validate --strict .
 ```
 
+## Inspiration
+
+Inspired by [wassname/pi-goals](https://github.com/wassname/pi-goals) (outcome-focused goals, user-owned goal wording, `Needs you` / `You should know` callouts, and fresh read-only verification) and [tintinweb/pi-tasks](https://github.com/tintinweb/pi-tasks) (compact persistent task widget), adapted as an 80/20 plugin for Antigravity CLI's `statusLine`, hooks, and subagents.
+
 <!-- Drafted with Antigravity (Gemini) -->
