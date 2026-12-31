@@ -1,11 +1,11 @@
 ---
-name: tasklist
+name: goals
 description: Create, audit, update, verify, or prune a root goals.md or task.md file (goal statement + level-1 user goals -> indented tasks + Log/Appendix + callouts) rendered live in the Antigravity CLI status bar.
 ---
 
-# Goals & Tasks (`goals.md` / `task.md`, `/tasklist`)
+# Goals & Tasks (`goals.md` / `task.md`, `/agy-tasks:goals`)
 
-Manage a plain-markdown `goals.md` (also recognizes `goal.md`, `task.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`) rendered live below the prompt and enforced by `SessionStart`, `PreInvocation`, `PreToolUse`, and `Stop` hooks.
+Manage a plain-markdown `goals.md` (also recognizes `goal.md`, `task.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`) rendered live below the prompt and enforced by `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop` hooks.
 
 ## Format
 

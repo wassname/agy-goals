@@ -69,7 +69,7 @@ agy plugin uninstall agy-tasks
 
 ## How to use
 
-Run `/tasklist` inside an `agy` session to draft a `goals.md` with the agent, or create `goals.md` (or `task.md`) by hand in your repository root. Once the file exists, the status bar and hooks activate automatically with no extra commands.
+Run `/agy-tasks:goals` inside an `agy` session to draft a `goals.md` with the agent, or create `goals.md` (or `task.md`) by hand in your repository root. Once the file exists, the status bar and hooks activate automatically with no extra commands.
 
 - Edit `# Goal` or level-1 checkboxes directly at any time. The agent sees your changes on the next turn and must ask for confirmation before altering your goal wording.
 - Let the agent manage indented sub-tasks, `## Log` entries, and `Needs you: <question> (default: ...)` lines while it works.
@@ -95,7 +95,7 @@ Checkbox glyphs in the status bar: `[ ]` open (`◻`), `[/]` active (`▸`), `[x
 | Lifecycle hooks | [hooks.json](hooks.json) | Session, turn, edit, stop |
 | Goal verifier | [agents/task-verifier.md](agents/task-verifier.md) | Read-only subagent |
 | Always-on rule | [rules/AGENTS.md](rules/AGENTS.md) | Active with `goals.md` / `task.md` |
-| Slash skill | [skills/tasklist/SKILL.md](skills/tasklist/SKILL.md) | `/tasklist` |
+| Slash skill | [skills/goals/SKILL.md](skills/goals/SKILL.md) | `/agy-tasks:goals` |
 
 One Python script ([scripts/agy_tasks.py](scripts/agy_tasks.py)) powers the status widget, the hooks, and the `settings.json` helper. The status widget renders up to five monochrome lines below the prompt. The hooks inject open goals at `SessionStart`, check for manual edits or periodic drift at turn start (`PreInvocation`, preserving prompt cache), gate level-1 `[x]` ticks and goal rewrites in `PreToolUse`, and nudge once on `Stop` if a `[/]` item is still open.
 

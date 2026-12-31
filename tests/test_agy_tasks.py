@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts/agy_tasks.py"
+ANSI_RE = re.compile(r"\x1b\][^\x1b]*\x1b\\|\x1b\[[0-9;]*m")
 
 
 def run(sub: str, payload: dict | None = None, extra: list[str] | None = None) -> str:
@@ -19,58 +21,68 @@ def run(sub: str, payload: dict | None = None, extra: list[str] | None = None) -
 
 
 class TestAgyTasks(unittest.TestCase):
-    def test_statusline_layout_log_cutoff_and_five_line_cap(self) -> None:
+    def test_statusline_layout_width_safety_and_five_line_cap(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             self.assertEqual(run("statusline", {"cwd": td}), "")
             p = Path(td) / "goals.md"
             p.write_text(
-                "# Goal\nVerify layer 16.\n\n- [x] Done\n- [/] Active\n  - [x] Sub done\n  - [/] Sub wip\n"
+                "# Goal\nVerify layer 16 steering stability across a long sentence that must truncate cleanly.\n\n"
+                "- [x] Done\n- [/] Active goal with a fairly long title\n  - [x] Sub done\n  - [/] Sub wip\n"
                 + "".join(f"- [ ] Extra {i}\n" for i in range(20))
-                + "```md\n- [ ] Fenced\n```\n## Log\n- [ ] Ignored\n- Needs you: pick A?\n- You should know: tradeoff.\n",
+                + "```md\n- [ ] Fenced\n```\n## Log\n- [ ] Ignored\n"
+                "- Needs you: pick A or B for the long experiment?\n"
+                "- You should know: " + ("long tradeoff explanation " * 8) + "\n",
                 encoding="utf-8",
             )
-            out = run("statusline", {"cwd": td, "terminal_width": 100})
-            self.assertLessEqual(len(out.strip().splitlines()), 5)
-            for want in ("\033]8;;file://", "Verify layer 16.", "Sub wip", "Needs you:", "You should know:"):
+            for width in (80, 120):
+                out = run("statusline", {"cwd": td, "terminal_width": width})
+                lines = out.strip().splitlines()
+                self.assertLessEqual(len(lines), 5)
+                for ln in lines:
+                    self.assertLessEqual(len(ANSI_RE.sub("", ln)), width - 2, f"clipped at w={width}: {ln!r}")
+            for want in ("\033]8;;file://", "Verify layer 16", "Sub wip", "Needs you:", "You should know:"):
                 self.assertIn(want, out)
             for nope in ("Done", "Sub done", "Fenced", "Ignored"):
                 self.assertNotIn(nope, out)
 
-    def test_hooks_verifier_gate_goal_lock_and_stop(self) -> None:
+    def test_hooks_verifier_gate_duplicates_post_tool_use_and_stop(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             d, art, tr = Path(td), Path(td) / "art", Path(td) / "tr.jsonl"
             art.mkdir()
             tr.write_text("", encoding="utf-8")
             gm = d / "goals.md"
-            gm.write_text("# Goal\nUser goal.\n\n- [/] Goal one\n  - [/] Sub A\n", encoding="utf-8")
+            gm.write_text("# Goal\nUser goal.\n\n- [x] Dup goal\n- [/] Dup goal\n  - [/] Sub A\n", encoding="utf-8")
 
-            # SessionStart + cache-safe PreInvocation + edit detection
+            # SessionStart + PostToolUse keeps agent edits silent on PreInvocation; external edit triggers injection
             s = json.loads(run("hook", {"hookEventName": "SessionStart", "cwd": td, "workspacePaths": [td], "conversationId": "c", "artifactDirectoryPath": str(art)}))
             self.assertIn("User goal.", s["injectSteps"][0]["systemMessage"]["systemMessage"])
+            time.sleep(0.02)
+            gm.write_text(gm.read_text() + "  - [ ] Agent subtask\n", encoding="utf-8")
+            self.assertEqual(json.loads(run("hook", {"hookEventName": "PostToolUse", "conversationId": "c", "artifactDirectoryPath": str(art), "toolCall": {"name": "edit_file", "args": {"Path": str(gm)}}})), {})
             self.assertEqual(json.loads(run("hook", {"hookEventName": "PreInvocation", "invocationNum": 0, "initialNumSteps": 2, "cwd": td, "workspacePaths": [td], "conversationId": "c", "artifactDirectoryPath": str(art)})), {})
             time.sleep(0.02)
-            gm.write_text(gm.read_text() + "  - [ ] Sub B\n", encoding="utf-8")
+            gm.write_text(gm.read_text() + "  - [ ] User subtask\n", encoding="utf-8")
             p = json.loads(run("hook", {"hookEventName": "PreInvocation", "invocationNum": 0, "initialNumSteps": 4, "cwd": td, "workspacePaths": [td], "conversationId": "c", "artifactDirectoryPath": str(art)}))
             self.assertIn("was edited", p["injectSteps"][0]["systemMessage"]["systemMessage"])
 
-            # PreToolUse: sub-task allowed, unverified level-1 [x] denied, # Goal rewrite asks
+            # PreToolUse: sub-task allowed, duplicate level-1 [x] denied without verifier, # Goal rewrite asks
             def ptu(tgt: str, rep: str) -> dict:
                 return json.loads(run("hook", {"hookEventName": "PreToolUse", "transcriptPath": str(tr), "toolCall": {"name": "edit_file", "args": {"Path": str(gm), "Target": tgt, "Replacement": rep}}}))
 
             self.assertEqual(ptu("  - [/] Sub A", "  - [x] Sub A")["decision"], "allow")
-            self.assertEqual(ptu("- [/] Goal one", "- [x] Goal one")["decision"], "deny")
+            self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "deny")
             self.assertEqual(ptu("User goal.", "Rewritten.")["decision"], "ask")
 
-            # Real SYSTEM_MESSAGE from task-verifier unlocks [x]; subsequent code edit re-locks it
+            # Real SYSTEM_MESSAGE from task-verifier unlocks duplicate [x]; subsequent code edit re-locks it
             tr.write_text("\n".join([
                 json.dumps({"type": "PLANNER_RESPONSE", "source": "MODEL", "tool_calls": [{"name": "invoke_subagent", "args": {"TypeName": '"task-verifier"'}}]}),
                 json.dumps({"type": "GENERIC", "source": "MODEL", "content": '{"conversationId": "abc123"}'}),
                 json.dumps({"type": "SYSTEM_MESSAGE", "source": "SYSTEM", "content": "[Message] sender=abc123 content=VERDICT: PASS\nCHECKS:\n- a.py: ok"}),
             ]) + "\n", encoding="utf-8")
-            self.assertEqual(ptu("- [/] Goal one", "- [x] Goal one")["decision"], "allow")
+            self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "allow")
             with tr.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"type": "PLANNER_RESPONSE", "source": "MODEL", "tool_calls": [{"name": "edit_file", "args": {"Path": '"/tmp/x.py"'}}]}) + "\n")
-            self.assertEqual(ptu("- [/] Goal one", "- [x] Goal one")["decision"], "deny")
+            self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "deny")
 
             # Stop nudges once, never loops
             base = {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL", "fullyIdle": True, "cwd": td, "workspacePaths": [td]}

@@ -155,21 +155,23 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
     if not (goals or stmt or needs or ysk):
         return []
 
+    safe_w = max(24, width - 4)
     title = osc8(path, f"{BOLD}{label}{RESET}")
-    callouts = ([f"  {BOLD}? Needs you:{RESET} {trunc(needs, max(16, width - 16))}"] if needs else []) + (
-        [f"  {DIM}i You should know: {trunc(ysk, max(16, width - 22))}{RESET}"] if ysk else []
+    callouts = ([f"  {BOLD}? Needs you:{RESET} {trunc(needs, max(12, safe_w - 15))}"] if needs else []) + (
+        [f"  {DIM}i You should know: {trunc(ysk, max(12, safe_w - 21))}{RESET}"] if ysk else []
     )
     if not goals:
-        hdr = f"{title}  {DIM}│{RESET} {trunc(stmt, max(16, width - len(label) - 4))}" if stmt else title
+        hdr = f"{title}  {DIM}│{RESET} {trunc(stmt, max(12, safe_w - len(label) - 5))}" if stmt else title
         return ([hdr] + callouts)[:MAX_TOTAL_LINES]
 
     done = sum(1 for g in goals if g["status"] == "done")
     active = [g for g in goals if is_active(g["status"]) or (g["status"] == "pending" and any(is_active(t["status"]) for t in g["tasks"]))]
     pending = [g for g in goals if g["status"] == "pending" and g not in active]
-    prefix_len = len(label) + 4 + min(len(goals), MAX_TICKS) + len(f"{done}/{len(goals)}")
+    overflow_len = len(f"+{len(goals) - MAX_TICKS}") if len(goals) > MAX_TICKS else 0
+    prefix_len = len(label) + 4 + min(len(goals), MAX_TICKS) + overflow_len + len(f"{done}/{len(goals)}")
     hdr = f"{title}  {ticks(goals)}  {DIM}{done}/{len(goals)}{RESET}"
-    if stmt and width - prefix_len > 18:
-        hdr += f"  {DIM}│{RESET} {trunc(stmt, width - prefix_len - 4)}"
+    if stmt and safe_w - prefix_len > 14:
+        hdr += f"  {DIM}│{RESET} {trunc(stmt, safe_w - prefix_len - 5)}"
 
     budget = max(0, MAX_TOTAL_LINES - 1 - len(callouts))
     body: list[str] = []
@@ -182,9 +184,10 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
         sub_str, sub_len = "", 0
         if subs:
             sd = sum(1 for t in subs if t["status"] == "done")
+            sub_ov = len(f"+{len(subs) - 10}") if len(subs) > 10 else 0
             sub_str = f"  {ticks(subs, 10)} {DIM}{sd}/{len(subs)}{RESET}"
-            sub_len = 3 + min(len(subs), 10) + len(f"{sd}/{len(subs)}")
-        gt = trunc(g["title"], max(16, width - 6 - sub_len))
+            sub_len = 3 + min(len(subs), 10) + sub_ov + len(f"{sd}/{len(subs)}")
+        gt = trunc(g["title"], max(12, safe_w - 4 - sub_len))
         body.append(f"  {gc}{gg}{RESET} {BOLD + gt + RESET if g in active else gt}{sub_str}")
 
         if subs and (g in active or (not active and idx == 0)):
@@ -193,7 +196,7 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
             for t in open_subs[: min(MAX_SUBTASKS, max(0, budget - len(body) - reserve))]:
                 tg, tc = GLYPHS[t["status"]]
                 style = BOLD if t["status"] == "in_progress" else DIM
-                body.append(f"    {tc}{tg}{RESET} {style}{trunc(t['title'], max(16, width - 8))}{RESET}")
+                body.append(f"    {tc}{tg}{RESET} {style}{trunc(t['title'], max(12, safe_w - 6))}{RESET}")
 
     hidden = len(ordered) - sum(1 for ln in body if ln.startswith("  ") and not ln.startswith("    "))
     if hidden > 0 and budget >= 3:
@@ -257,7 +260,7 @@ def verify_transcript_pass(transcript_path: str, conv_id: str) -> tuple[bool, st
     except OSError:
         return False, "could not read transcript.jsonl"
 
-    vids, awaiting, last_pass, last_edit = set(), False, -1, -1
+    vids, awaiting, last_pass, last_edit = set(), 0, -1, -1
     for idx, line in enumerate(chunk.splitlines()):
         try:
             e = json.loads(line)
@@ -268,13 +271,13 @@ def verify_transcript_pass(transcript_path: str, conv_id: str) -> tuple[bool, st
             for tc in e.get("tool_calls") or []:
                 n, a = tc.get("name") or "", tc.get("args") or {}
                 if n == "invoke_subagent" and _unquote(a.get("TypeName")) == "task-verifier":
-                    awaiting = True
+                    awaiting += 1
                 elif n in ("edit_file", "write_file") and (fp := _unquote(a.get("Path"))) and Path(fp).name not in TASK_BASENAMES:
                     last_edit = idx
-        elif et == "GENERIC" and awaiting:
+        elif et == "GENERIC" and awaiting > 0:
             if m := CONV_ID_RE.search(str(e.get("content") or "")):
                 vids.add(m.group(1))
-                awaiting = False
+                awaiting -= 1
         elif et == "SYSTEM_MESSAGE" and src == "SYSTEM" and vids:
             c = str(e.get("content") or "")
             if (ms := SENDER_RE.search(c)) and ms.group(1) in vids and VERDICT_PASS_RE.search(c):
@@ -365,6 +368,23 @@ def cmd_hook() -> int:
     ev = payload.get("hookEventName") or ""
     if ev == "PreToolUse":
         return emit(pre_tool_use(payload))
+    if ev == "PostToolUse":
+        # Record mtime after the agent's own edit so PreInvocation only flags external user edits.
+        tc = payload.get("toolCall") or {}
+        raw_p = (tc.get("args") or {}).get("Path")
+        art = payload.get("artifactDirectoryPath")
+        if isinstance(raw_p, str) and Path(raw_p).name in TASK_BASENAMES and Path(raw_p).is_file() and art:
+            sf = Path(art) / "scratch/.agy_tasks_hook_state.json"
+            cid = str(payload.get("conversationId") or "default")
+            try:
+                st = json.loads(sf.read_text(encoding="utf-8")) if sf.is_file() else {}
+                prev = st.get(cid) or {}
+                st[cid] = {"mtime_ns": Path(raw_p).stat().st_mtime_ns, "step_idx": int(prev.get("step_idx", 0))}
+                sf.parent.mkdir(parents=True, exist_ok=True)
+                sf.write_text(json.dumps(st), encoding="utf-8")
+            except Exception:
+                pass
+        return emit({})
 
     ws = payload.get("workspacePaths") or []
     cwd_str = payload.get("cwd") or (ws[0] if ws else "")
