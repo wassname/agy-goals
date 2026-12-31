@@ -4,7 +4,6 @@
   "displayName": "AGY Tasks",
   "version": "0.1.0",
   "description": "Plain-markdown goal and task tracking (goals.md / task.md) with a clickable CLI statusLine widget, lifecycle hooks, and a read-only goal verifier subagent.",
-  "logo": "assets/logo.svg",
   "license": "MIT",
   "author": {
     "name": "wassname",
