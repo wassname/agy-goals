@@ -15,7 +15,7 @@ Skip straight to writing if the user already gave concrete outcomes or asks to s
 2. **Propose outcomes, not activities**: Present a short draft in chat:
    - `GOAL`: one short plain sentence (~80 chars) in the user's words as the first paragraph under `# Goal` so it fits cleanly in the 1-line status-bar header; put longer constraints, judging details, or budget limits in a second paragraph below it.
    - `LEVEL-1 END-STATES`: 1–4 numbered observable outcomes (what is true when done, not tasks to run).
-   - `RESULT MOCK-UP` (only when output shape matters — often plain Q&A prose, a short verdict, a diff, or a plot fits better than a table): 10–20 lines with placeholders showing how working, not working, and unclear results read. When a mock-up or result uses a Markdown table, follow `markdown-tables`: key in column 1, one clear primary metric in column 2 (one comparable number per cell, direction arrow glued to header, bold best), rows ranked best-first, and a short caption below defining the metric.
+   - `RESULT MOCK-UP` (when output shape matters): 10–20 lines with placeholders showing how working, not working, and unclear results read. Every line and column must earn its ink (Tufte): a table is often best for comparing runs, paired with the direct answer to the question and how we know (why the table means what it says). Whenever using a table, follow `markdown-tables`: key in column 1, one clear primary metric in column 2 (one comparable number per cell, direction arrow glued to header, bold best), rows ranked best-first, and a short caption below explaining what the metric measures and how we know.
    - `COULD LOOK DONE WITHOUT BEING DONE`: the subtle failure or proxy hack to reject.
 3. **Grill with `ask_question` (1–2 rounds, at most 4 questions)**: Ask only consequential questions that change the **outcome, judging bar, scope, or spend/compute**, each with a `(Recommended)` default. If relevant user skills clearly fit, include a multi-select question for which skills to apply at which stage. Settle routine implementation choices yourself; never ask how to loop or when to stop.
 4. **Direct edits win**: If the user quotes wording or edits the goal file directly, keep their exact text verbatim and build on it.
@@ -38,7 +38,7 @@ Extra context or constraints can live in a second paragraph here (read by the ag
 3. [ ] Side-by-side demo shows longer coherence than baseline, logged with raw outputs
 
 ## Result mock-up
-(Optional: sketch of the finished answer, verdict, plot, or table — avoid forcing a table when plain prose fits better; if using a table, follow `markdown-tables` with one clear primary metric and a caption. Approved by user, hidden from widget.)
+(Optional: sketch of the finished result — every line and column earns its ink (Tufte); a table works best paired with the answer, how we know, one clear primary metric, and a caption per `markdown-tables`. Approved by user, hidden from widget.)
 
 ## Could look done without being done
 - High coherence score caused by repetitive text instead of genuine steering.
