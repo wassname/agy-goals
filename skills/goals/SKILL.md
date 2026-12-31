@@ -61,6 +61,7 @@ Checkboxes: `[ ]` open · `[/]` active · `[x]` verified done · `[!]` blocked �
 
 - **Replan (`/agy-tasks:goals replan`)**: Run one quick `ask_question` round if needed, propose updated `# Goal` / `## Result mock-up` / level-1 wording (user confirms via `PreToolUse`), and move superseded goals into `## Appendix`.
 - **Pause / Resume (`/agy-tasks:goals pause` | `resume`)**: Add or remove `<!-- paused -->` at the top of `goals.md`. While paused, `Stop` nudges and periodic reminders turn off, and the status bar shows `goals.md (paused)`.
+- **Close / Archive (`/agy-tasks:goals close`)**: When all goals are finished (or the user cancels the plan), move `goals.md` to `.agents/archive/YYYY-MM-DD-goals.md` (or delete it if the user asks) so the bottom status bar clears while keeping history.
 - **Verify a level-1 goal**: Before ticking a level-1 goal `[x]`, invoke the read-only `task-verifier` subagent to check `git diff` and cited files against `# Goal`, `## Result mock-up`, and `## Could look done without being done`. `PreToolUse` denies level-1 `[x]` edits until `task-verifier` returns `VERDICT: PASS`. Record evidence under `## Log`, and copy any `YOU SHOULD KNOW:` line verbatim.
 - **Audit / Sync**: Compare open goals and sub-tasks against actual files and logs without silently rewriting user-owned sections.
 - **Prune**: Only when asked, move old `[x]` / `[-]` goals into `## Appendix`.
