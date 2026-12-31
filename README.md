@@ -1,6 +1,6 @@
 # agy-tasks
 
-Plain-markdown goal and task tracking for Google Antigravity CLI (`agy`), with no MCP server and no third-party dependencies.
+Plain-markdown goal and task tracking for Google Antigravity CLI (`agy`) using only the Python standard library.
 
 Put a `goals.md` (or `task.md`) file in your repository. The plugin pins your goal statement, active tasks, and review callouts in a clickable bar below the prompt. Lifecycle hooks keep the agent aligned across sessions, and a tool hook blocks top-level goal tick-offs until a fresh read-only subagent verifies the diff and cited files.
 
