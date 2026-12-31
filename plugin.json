@@ -1,0 +1,19 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-tasks",
+  "displayName": "AGY Tasks",
+  "version": "0.1.0",
+  "description": "Zero-MCP markdown goal and task tracking (task.md) with lifecycle hooks, a read-only goal verifier subagent, and a clickable CLI statusLine widget.",
+  "logo": "assets/logo.svg",
+  "license": "MIT",
+  "author": {
+    "name": "wassname",
+    "url": "https://github.com/wassname"
+  },
+  "repository": "https://github.com/wassname/agy-tasks",
+  "keywords": ["antigravity", "tasks", "goals", "statusline", "hooks", "markdown"],
+  "suggestedPrompts": [
+    "Create a task.md with our goal statement, top-level goals, and initial tasks",
+    "Audit task.md against the current repo state and verify completed goals"
+  ]
+}
