@@ -631,11 +631,15 @@ def cmd_enable(argv: list[str]) -> int:
         data["statusLine"] = {"type": "", "command": "", "enabled": True}
         msg = "Disabled custom statusLine"
     else:
-        script = Path(__file__).resolve()
-        try:
-            cmd_path = "~/" + script.relative_to(Path.home().resolve()).as_posix()
-        except ValueError:
-            cmd_path = str(script)
+        installed = Path.home() / ".gemini/config/plugins/agy-goals/scripts/agy_goals.py"
+        if installed.is_file():
+            cmd_path = "~/.gemini/config/plugins/agy-goals/scripts/agy_goals.py"
+        else:
+            script = Path(__file__).resolve()
+            try:
+                cmd_path = "~/" + script.relative_to(Path.home().resolve()).as_posix()
+            except ValueError:
+                cmd_path = str(script)
         cmd = f"python3 {cmd_path} statusline"
         data["statusLine"] = {"type": "command", "command": cmd, "enabled": True, "stack_with_default": not args.replace_default}
         msg = f"Enabled statusLine -> {cmd}"
