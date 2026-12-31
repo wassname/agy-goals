@@ -33,6 +33,7 @@ Start line 1 with the exact verdict line (parsed by the `PreToolUse` gate), foll
 VERDICT: PASS
 CHECKS:
 - path/to/file.py: "exact short quote from file or git diff" -> what it proves
+YOU SHOULD KNOW: (optional — one sentence for the user only if you spotted a real tradeoff, shortcut, or risk they would pay for missing; omit if none)
 ```
 
 Or if anything is missing or contradicts the goal:
@@ -42,4 +43,5 @@ VERDICT: FAIL
 MISSING: one plain sentence naming the concrete gap.
 CHECKS:
 - path/to/file.py: "exact short quote" -> what you saw
+YOU SHOULD KNOW: (optional — real tradeoff or risk for the user; omit if none)
 ```

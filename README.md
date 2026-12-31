@@ -24,8 +24,8 @@ Find metastable steering states at layer 16 and verify they stay coherent longer
 
 ## Log
 - 2026-12-31: Baseline verified in `outputs/baseline.json`.
-- You should know: layer 16 sweep takes ~8 min per alpha on one GPU.
-- Needs you: include layer 20 too, or stop at layer 16?
+- You should know: (from task-verifier) baseline used greedy decoding while sweep used temp 0.7.
+- Needs you: include layer 20 too? (default: finish layer 16 first)
 ```
 
 Antigravity CLI renders this below your default status bar:
@@ -36,8 +36,8 @@ Antigravity CLI renders this below your default status bar:
     ✳ Sweep layer 16 steering alpha
     ◻ Compare against null baseline
   ◻ Write demo & log result to RESEARCH_JOURNAL.md  ◻◻ 0/2
-  ? Needs you: include layer 20 too, or stop at layer 16?
-  ⓘ You should know: layer 16 sweep takes ~8 min per alpha on one GPU.
+  ? Needs you: include layer 20 too? (default: finish layer 16 first)
+  ⓘ You should know: (from task-verifier) baseline used greedy decoding while sweep used temp 0.7.
 ```
 
 - `goals.md` / `task.md` is a clickable terminal hyperlink (OSC 8 `file://` URI) that opens the file in your editor.
@@ -94,7 +94,7 @@ Checkbox states: `[ ]` open (`◻`), `[/]` active (`✳`), `[x]` verified done (
 
 - **Status widget** reads `goals.md` / `task.md` and prints the clickable multi-line bar plus `Needs you:` and `You should know:` callouts below the prompt.
 - **Lifecycle hooks** ([scripts/task-hook.py](scripts/task-hook.py)) run `SessionStart` to inject open goals, `PreInvocation` at turn start (`invocationNum == 0`, preserving prompt cache) to catch manual edits or check in every 12 steps, `PreToolUse` on `edit_file|write_file` to deny level-1 `[x]` edits until `task-verifier` passes (and prompt for confirmation if `# Goal` or level-1 wording changes), and `Stop` to nudge once if any `[/]` item is still open.
-- **Goal verifier** is a fresh read-only subagent (`read_file` and sandboxed `run_command` for `git diff` / tests) that must reply with `VERDICT: PASS` and cited file or diff quotes before `PreToolUse` unlocks `[x]` on a level-1 goal.
+- **Goal verifier** is a fresh read-only subagent (`read_file` and sandboxed `run_command` for `git diff` / tests) that must reply with `VERDICT: PASS` before `PreToolUse` unlocks `[x]` on a level-1 goal, and can emit a `YOU SHOULD KNOW:` line for real tradeoffs or risks the main agent copies into `## Log`.
 - **Rule and skill** teach the agent the `goals.md` / `task.md` format and add `/tasklist` to create, audit, verify, or prune goals.
 
 ## Local development

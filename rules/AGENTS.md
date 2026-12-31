@@ -7,12 +7,12 @@ Structure (rendered live in the CLI status bar):
 - Level-1 checkboxes (`- [ ]`): user goals / milestones.
 - Indented checkboxes (`  - [ ]`): tasks under that goal.
 - Optional `## Log` / `## Appendix` at the bottom: dated 1-line evidence links and decisions (ignored by checklist parser).
-- Optional callouts anywhere (surfaced in the status bar): `Needs you: <question> (default: <what you act on>)` and `You should know: <real tradeoff or surprise>`.
+- Optional callouts surfaced in the status bar: `Needs you: <question> (default: <what you act on>)` (written by you when a decision is the user's), and `You should know: <real tradeoff or risk>` (copied verbatim when `task-verifier` flags one; never routine status notes).
 
 Checkboxes: `[ ]` open · `[/]` active (1–2) · `[x]` verified done · `[!]` blocked · `[-]` skipped.
 
 Rules (enforced by `PreToolUse`):
-- The user's `# Goal` and level-1 wording outrank agent summaries; editing them prompts the user. Freely update indented sub-tasks, checkboxes, `## Log`, and callouts.
-- Marking a level-1 goal `[x]` is blocked until the read-only `task-verifier` subagent inspects `git diff` and cited files and returns `VERDICT: PASS`.
+- The user's `# Goal` and level-1 wording outrank agent summaries; editing them prompts the user. Freely update indented sub-tasks, checkboxes, `## Log`, and `Needs you:` lines.
+- Marking a level-1 goal `[x]` is blocked until the read-only `task-verifier` subagent inspects `git diff` and cited files and returns `VERDICT: PASS`. If `task-verifier` includes a `YOU SHOULD KNOW:` line, copy it verbatim into `## Log` as `You should know: ...`.
 - Keep moving instead of stalling on routine choices: record `Needs you: ... (default: ...)` and act on your default. Never silently delete unchecked items.
 - Do not create a `goals.md` unprompted for quick 1–2 step requests.
