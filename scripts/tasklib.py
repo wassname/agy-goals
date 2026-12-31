@@ -246,7 +246,9 @@ def _unquote(val: object) -> str:
     return s
 
 
-VERDICT_PASS_RE = re.compile(r"(?:^|\n)\s*(?:\*\*)?VERDICT\s*:\s*PASS(?:\*\*)?\b", re.IGNORECASE)
+VERDICT_PASS_RE = re.compile(
+    r"(?:^|\n|content=)\s*(?:\*\*)?VERDICT\s*:\s*PASS(?:\*\*)?\b", re.IGNORECASE
+)
 CITED_CHECK_RE = re.compile(r'[-*]\s+`?[\w./-]+\.[a-zA-Z0-9]+`?\s*:.*["\']|[-*]\s+`?(?:git\s+diff|git\s+status|pytest|python|unittest)', re.IGNORECASE)
 CONV_ID_RE = re.compile(r'"conversationId"\s*:\s*"([a-f0-9-]+)"', re.IGNORECASE)
 SENDER_RE = re.compile(r"sender=([a-f0-9-]+)", re.IGNORECASE)
