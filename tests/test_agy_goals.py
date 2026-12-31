@@ -1,4 +1,4 @@
-"""Compact end-to-end tests for agy_tasks.py."""
+"""Compact end-to-end tests for agy_goals.py."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import time
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts/agy_tasks.py"
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts/agy_goals.py"
 ANSI_RE = re.compile(r"\x1b\][^\x1b]*\x1b\\|\x1b\[[0-9;]*m")
 
 
@@ -20,7 +20,7 @@ def run(sub: str, payload: dict | None = None, extra: list[str] | None = None) -
     return subprocess.run(cmd, input=json.dumps(payload) if payload is not None else None, text=True, capture_output=True, check=True).stdout
 
 
-class TestAgyTasks(unittest.TestCase):
+class TestAgyGoals(unittest.TestCase):
     def test_statusline_layout_width_safety_now_paused_and_five_line_cap(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             self.assertEqual(run("statusline", {"cwd": td}), "")
@@ -195,7 +195,7 @@ class TestAgyTasks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             cfg = Path(td) / "settings.json"
             run("enable", extra=["--settings", str(cfg)])
-            self.assertIn("agy_tasks.py statusline", json.loads(cfg.read_text())["statusLine"]["command"])
+            self.assertIn("agy_goals.py statusline", json.loads(cfg.read_text())["statusLine"]["command"])
             run("enable", extra=["--settings", str(cfg), "--disable"])
             self.assertEqual(json.loads(cfg.read_text())["statusLine"]["command"], "")
 

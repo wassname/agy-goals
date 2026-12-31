@@ -1,15 +1,15 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
-  "name": "agy-tasks",
-  "displayName": "AGY Tasks",
-  "version": "0.2.0",
-  "description": "Plain-markdown session-scoped goal and task tracking (.agents/goals/<id>-v1.md / goals.md) with a clickable CLI statusLine widget, lifecycle hooks, and a read-only goal verifier subagent.",
+  "name": "agy-goals",
+  "displayName": "AGY Goals",
+  "version": "0.3.0",
+  "description": "Plain-markdown session goal and task tracking (.agents/goals/<id>-v1.md / goals.md) with a clickable CLI statusLine widget, edit locks, and read-only goal verifier subagent.",
   "license": "MIT",
   "author": {
     "name": "wassname",
     "url": "https://github.com/wassname"
   },
-  "repository": "https://github.com/wassname/agy-tasks",
+  "repository": "https://github.com/wassname/agy-goals",
   "keywords": ["antigravity", "tasks", "goals", "statusline", "hooks", "markdown"],
   "suggestedPrompts": [
     "Plan and create a session goal file with our end-state, numbered outcomes, and initial tasks",

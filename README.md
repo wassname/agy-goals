@@ -1,4 +1,4 @@
-# agy-tasks
+# agy-goals
 
 Plain-markdown goal and task tracking for Google Antigravity CLI (`agy`), using only the Python standard library.
 
@@ -50,13 +50,13 @@ This plugin requires Python 3.10 or newer with no external packages.
 1. Install the plugin from GitHub:
 
 ```bash
-agy plugin install https://github.com/wassname/agy-tasks
+agy plugin install https://github.com/wassname/agy-goals
 ```
 
 2. Add the status bar command to `~/.gemini/antigravity-cli/settings.json` so it stacks below the built-in status line:
 
 ```bash
-python3 ~/.gemini/config/plugins/agy-tasks/scripts/agy_tasks.py enable
+python3 ~/.gemini/config/plugins/agy-goals/scripts/agy_goals.py enable
 ```
 
 3. Restart `agy` (for example `agy -c`) so the status bar, hooks, rule, skill, and goal verifier load.
@@ -64,13 +64,13 @@ python3 ~/.gemini/config/plugins/agy-tasks/scripts/agy_tasks.py enable
 To remove the plugin later:
 
 ```bash
-python3 ~/.gemini/config/plugins/agy-tasks/scripts/agy_tasks.py enable --disable
-agy plugin uninstall agy-tasks
+python3 ~/.gemini/config/plugins/agy-goals/scripts/agy_goals.py enable --disable
+agy plugin uninstall agy-goals
 ```
 
 ## How to use
 
-Run `/agy-tasks:goals <idea>` inside an `agy` session to start a plan. The skill inspects the repository without editing files, drafts your goal and outcomes, asks one or two rounds of clarifying questions through `ask_question`, and saves a session-scoped goal file at `.agents/goals/<last6>-v1.md` using the last six characters of your conversation ID. Resuming the session with `agy -c` reattaches the same file, and sibling panes in the same repository stay isolated from each other.
+Run `/agy-goals:goals <idea>` inside an `agy` session to start a plan. The skill inspects the repository without editing files, drafts your goal and outcomes, asks one or two rounds of clarifying questions through `ask_question`, and saves a session-scoped goal file at `.agents/goals/<last6>-v1.md` using the last six characters of your conversation ID. Resuming the session with `agy -c` reattaches the same file, and sibling panes in the same repository stay isolated from each other.
 
 After setup, you can manage the plan in plain English:
 
@@ -104,11 +104,11 @@ Checkbox glyphs in the status bar: `[ ]` open (`◻`), `[/]` active (`▸`), `[x
 
 | Component | Entry point | Scope |
 | :--- | :--- | :--- |
-| Runtime script | [scripts/agy_tasks.py](scripts/agy_tasks.py) | Status bar, hooks, setup |
+| Runtime script | [scripts/agy_goals.py](scripts/agy_goals.py) | Status bar, hooks, setup |
 | Lifecycle hooks | [hooks.json](hooks.json) | Session, turn, edit, stop |
 | Goal verifier | [agents/task-verifier.md](agents/task-verifier.md) | Read-only subagent |
 | Always-on rule | [rules/AGENTS.md](rules/AGENTS.md) | Active with goal file |
-| Slash skill | [skills/goals/SKILL.md](skills/goals/SKILL.md) | `/agy-tasks:goals` |
+| Slash skill | [skills/goals/SKILL.md](skills/goals/SKILL.md) | `/agy-goals:goals` |
 
 ## Local development
 

@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["pillow"]
 # ///
-"""Generate 1280x640 GitHub social preview for agy-tasks."""
+"""Generate 1280x640 GitHub social preview for agy-goals."""
 
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def main() -> None:
     f_note_b = load_font(mono_bold, 21)
 
     margin_x = 64
-    draw.text((margin_x, 48), "agy-tasks", font=f_title, fill="#F8FAFC")
+    draw.text((margin_x, 48), "agy-goals", font=f_title, fill="#F8FAFC")
     draw.text(
         (margin_x, 148),
         "Session goals, edit locks & read-only verifier for Antigravity CLI",
@@ -164,7 +164,7 @@ def main() -> None:
     OUT.parent.mkdir(parents=True, exist_ok=True)
     img.save(OUT, format="PNG", optimize=True)
     thumb = img.resize((320, 160), Image.Resampling.LANCZOS)
-    thumb.save("/tmp/agy_tasks_social_320.png", format="PNG", optimize=True)
+    thumb.save("/tmp/agy_goals_social_320.png", format="PNG", optimize=True)
     print(f"Saved {OUT} ({OUT.stat().st_size} bytes)")
 
 

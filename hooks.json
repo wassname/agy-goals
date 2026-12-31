@@ -1,16 +1,16 @@
 {
-  "agy-tasks": {
+  "agy-goals": {
     "SessionStart": [
       {
         "type": "command",
-        "command": "python3 ./scripts/agy_tasks.py hook",
+        "command": "python3 ./scripts/agy_goals.py hook",
         "timeout": 5
       }
     ],
     "PreInvocation": [
       {
         "type": "command",
-        "command": "python3 ./scripts/agy_tasks.py hook",
+        "command": "python3 ./scripts/agy_goals.py hook",
         "timeout": 5
       }
     ],
@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ./scripts/agy_tasks.py hook",
+            "command": "python3 ./scripts/agy_goals.py hook",
             "timeout": 5
           }
         ]
@@ -32,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ./scripts/agy_tasks.py hook",
+            "command": "python3 ./scripts/agy_goals.py hook",
             "timeout": 5
           }
         ]
@@ -41,7 +41,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "python3 ./scripts/agy_tasks.py hook",
+        "command": "python3 ./scripts/agy_goals.py hook",
         "timeout": 5
       }
     ]

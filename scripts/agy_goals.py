@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agy-tasks: single-file runtime for Antigravity CLI statusLine, hooks, and setup.
+"""agy-goals: single-file runtime for Antigravity CLI statusLine, hooks, and setup.
 
 Subcommands:
   statusline   Render <=5-line clickable monochrome widget for goals.md / task.md
@@ -536,7 +536,7 @@ def cmd_hook() -> int:
         raw_p = (tc.get("args") or {}).get("Path")
         art = payload.get("artifactDirectoryPath")
         if isinstance(raw_p, str) and is_goal_file(Path(raw_p)) and Path(raw_p).is_file() and art:
-            sf = Path(art) / "scratch/.agy_tasks_hook_state.json"
+            sf = Path(art) / "scratch/.agy_goals_hook_state.json"
             cid = extract_conv_id(payload) or "default"
             try:
                 st = json.loads(sf.read_text(encoding="utf-8")) if sf.is_file() else {}
@@ -568,7 +568,7 @@ def cmd_hook() -> int:
 
     in_prog = [i for i in doc["flat"] if i["status"] == "in_progress"]
     has_open = any(i["status"] in ("in_progress", "blocked", "pending") for i in doc["flat"]) or ((doc["goal_statement"] or doc["now"]) and not doc["flat"])
-    sf = Path(payload["artifactDirectoryPath"]) / "scratch/.agy_tasks_hook_state.json" if payload.get("artifactDirectoryPath") else None
+    sf = Path(payload["artifactDirectoryPath"]) / "scratch/.agy_goals_hook_state.json" if payload.get("artifactDirectoryPath") else None
     cid = conv_id or "default"
     mtime = tf.stat().st_mtime_ns if tf.is_file() else 0
     tf_str = str(tf.resolve())
@@ -619,7 +619,7 @@ def cmd_hook() -> int:
 # --- Setup helper ---
 
 def cmd_enable(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(prog="agy_tasks.py enable")
+    ap = argparse.ArgumentParser(prog="agy_goals.py enable")
     ap.add_argument("--settings", type=Path, default=Path.home() / ".gemini/antigravity-cli/settings.json")
     ap.add_argument("--replace-default", action="store_true")
     ap.add_argument("--disable", action="store_true")
@@ -653,5 +653,5 @@ if __name__ == "__main__":
         raise SystemExit(cmd_hook())
     if sub == "enable":
         raise SystemExit(cmd_enable(sys.argv[2:]))
-    sys.stderr.write("Usage: agy_tasks.py <statusline|hook|enable>\n")
+    sys.stderr.write("Usage: agy_goals.py <statusline|hook|enable>\n")
     raise SystemExit(2)

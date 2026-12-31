@@ -3,11 +3,11 @@ name: goals
 description: Plan (with ask_question grilling, GOAL + RESULT MOCK-UP), create, replan (-v2), pause/resume, close, audit, or verify a session-scoped .agents/goals/<last6>-v1.md (or root goals.md) rendered live in the Antigravity CLI status bar.
 ---
 
-# Goals & Tasks (`.agents/goals/<last6>-v1.md`, `/agy-tasks:goals`)
+# Goals & Tasks (`.agents/goals/<last6>-v1.md`, `/agy-goals:goals`)
 
 Manage a plain-markdown session goal file at `.agents/goals/<last6>-v1.md` (where `<last6>` is the last 6 hex characters of your `Conversation ID` in `<user_information>`, e.g. `.agents/goals/4664ac-v1.md`) rendered live below the prompt and enforced by `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop` hooks. Manual repo-root `goals.md` / `task.md` files also work as a fallback when no session file exists.
 
-## Planning flow (`/agy-tasks:goals <idea>`)
+## Planning flow (`/agy-goals:goals <idea>`)
 
 Skip straight to writing if the user already gave concrete outcomes or asks to skip questions (for example "just make it" or "make dummy"). Otherwise:
 
@@ -57,11 +57,11 @@ Checkboxes: `[ ]` open · `[/]` active · `[x]` verified done · `[!]` blocked �
 
 `## Slop:` sections hold unapproved agent drafts and never outrank `# Goal`, `## Result mock-up`, or user messages; removing `Slop:` approves a section (and locks it under `PreToolUse`). Everything under `## Result mock-up`, `## Could look done without being done`, `## Slop:*`, `## Log`, or `## Appendix` stays hidden from the 5-line widget, while `Now:`, `Needs you:`, and `You should know:` surface cleanly in the bar.
 
-## Other actions (plain English or `/agy-tasks:goals ...`)
+## Other actions (plain English or `/agy-goals:goals ...`)
 
-These are plain-English requests to the agent, not rigid CLI flags — the user can simply say "replan", "pause the goal", "close/archive goals.md", or prefix `/agy-tasks:goals ...`:
+These are plain-English requests to the agent, not rigid CLI flags — the user can simply say "replan", "pause the goal", "close this plan", or prefix `/agy-goals:goals ...`:
 
-- **Replan** (*"replan"* / `/agy-tasks:goals replan`): Run one quick `ask_question` round if needed, then write the updated plan to the next version `.agents/goals/<last6>-v<N+1>.md` (the plugin automatically switches to the highest `vN` while keeping `-v1.md` saved as history). For a manual root `goals.md`, draft proposals under `## Slop: Proposed replan` for the user to apply directly.
+- **Replan** (*"replan"* / `/agy-goals:goals replan`): Run one quick `ask_question` round if needed, then write the updated plan to the next version `.agents/goals/<last6>-v<N+1>.md` (the plugin automatically switches to the highest `vN` while keeping `-v1.md` saved as history). For a manual root `goals.md`, draft proposals under `## Slop: Proposed replan` for the user to apply directly.
 - **Pause / Resume** (*"pause goals"* / *"resume goals"*): Add or remove `<!-- paused -->` at the top of the goal file. While paused, `Stop` nudges and periodic reminders turn off, and the status bar shows `(paused)`.
 - **Close** (*"close this plan"* / *"done with this goal"*): Add `<!-- closed -->` at the top of the goal file so the bottom status bar clears and hooks turn off while keeping the saved plan file on disk (starting a new goal later creates `-v<N+1>.md`).
 - **Verify a level-1 goal**: Before ticking a level-1 goal `[x]`, invoke the read-only `task-verifier` subagent to check `git diff` and cited files against `# Goal`, `## Result mock-up`, and `## Could look done without being done`. `PreToolUse` denies level-1 `[x]` edits until `task-verifier` returns `VERDICT: PASS`. Record evidence under `## Log`, and copy any `YOU SHOULD KNOW:` line verbatim.
