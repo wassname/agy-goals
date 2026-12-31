@@ -1,5 +1,5 @@
-"""Shared fast parser for hierarchical task.md (goal statement + goals -> sub-tasks),
-live update_steps transcripts, and modern pi-goals.
+"""Shared fast parser for hierarchical task.md / goals.md (goal statement + level-1 user goals
+-> indented tasks + Log/Appendix + Needs you / You should know callouts) and transcript verification.
 """
 
 from __future__ import annotations
@@ -9,11 +9,15 @@ import re
 from pathlib import Path
 
 TASK_CANDIDATES = (
+    "goals.md",
+    "goal.md",
     "task.md",
     "tasks.md",
     "TASKS.md",
+    ".agents/goals.md",
     ".agents/tasks.md",
     ".agents/task.md",
+    ".agy/goals.md",
     ".agy/tasks.md",
     ".agy/task.md",
 )
@@ -22,7 +26,9 @@ CHECKBOX_RE = re.compile(r"^([ \t]*)[-*]\s+\[([ xX/~*>!\?-])\]\s+(.+?)\s*$")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 GENERIC_HEADINGS = {"task", "tasks", "goal", "goals", "todo", "todos"}
 APPENDIX_HEADINGS = {"log", "appendix", "notes", "evidence", "changelog", "history"}
-TAIL_SCAN_BYTES = 512 * 1024
+CALLOUT_NEEDS_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?needs\s+you(?:\*\*)?\s*:\s*(.+?)\s*$", re.IGNORECASE)
+CALLOUT_YSK_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?you\s+should\s+know(?:\*\*)?\s*:\s*(.+?)\s*$", re.IGNORECASE)
+TAIL_SCAN_BYTES = 1024 * 1024
 
 
 def strip_md_inline(text: str) -> str:
@@ -73,21 +79,30 @@ def find_task_file(cwd: Path, project_dir: Path | None = None) -> Path | None:
     return None
 
 
-def parse_task_doc(path: Path) -> dict:
-    """Parse task.md into {goal_statement, goals: [{status, title, line, tasks: [...]}], flat: [...]}.
+def is_task_file_path(path: Path) -> bool:
+    name = path.name
+    parent = path.parent.name
+    if name in ("goals.md", "goal.md", "task.md", "tasks.md", "TASKS.md"):
+        if parent in (".agents", ".agy"):
+            return True
+        return True
+    return False
 
-    - Text/blockquote before the first checklist item becomes the compact goal statement.
-    - First-level checkboxes (minimum indent) are user goals.
-    - Indented checkboxes beneath a goal are sub-tasks.
-    """
-    result: dict = {"goal_statement": "", "goals": [], "flat": []}
-    try:
-        lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        return result
+
+def parse_task_text(text: str) -> dict:
+    """Parse markdown text into {goal_statement, goals, flat, needs_you, you_should_know}."""
+    result: dict = {
+        "goal_statement": "",
+        "goals": [],
+        "flat": [],
+        "needs_you": "",
+        "you_should_know": "",
+    }
+    lines = text.splitlines()
 
     in_fence = False
     in_frontmatter = False
+    in_appendix = False
     preamble_heading = ""
     preamble_lines: list[str] = []
     raw_items: list[tuple[int, dict]] = []
@@ -107,12 +122,29 @@ def parse_task_doc(path: Path) -> dict:
         if in_fence:
             continue
 
+        # Capture latest Needs you / You should know callouts anywhere (including Log)
+        m_needs = CALLOUT_NEEDS_RE.match(line)
+        if m_needs:
+            result["needs_you"] = strip_md_inline(m_needs.group(1))
+            continue
+        m_ysk = CALLOUT_YSK_RE.match(line)
+        if m_ysk:
+            result["you_should_know"] = strip_md_inline(m_ysk.group(1))
+            continue
+
         stripped = line.strip()
-        # Stop checklist parsing at a Log / Appendix section so notes never pollute the widget.
         if stripped.startswith("#"):
-            h_text = strip_md_inline(stripped.lstrip("#").strip()).lower()
-            if h_text in APPENDIX_HEADINGS:
-                break
+            h_text = strip_md_inline(stripped.lstrip("#").strip())
+            if h_text.lower() in APPENDIX_HEADINGS:
+                in_appendix = True
+                continue
+            if not in_appendix and not raw_items:
+                if h_text.lower() not in GENERIC_HEADINGS and not preamble_heading:
+                    preamble_heading = h_text
+            continue
+
+        if in_appendix:
+            continue
 
         m = CHECKBOX_RE.match(line)
         if m:
@@ -125,19 +157,12 @@ def parse_task_doc(path: Path) -> dict:
             raw_items.append((ind, item))
             continue
 
-        # Capture goal statement from preamble (before the first checklist item)
         if not raw_items:
-            s = line.strip()
-            if not s or s.startswith("<!--"):
+            if not stripped or stripped.startswith("<!--"):
                 continue
-            if s.startswith("#"):
-                h = strip_md_inline(s.lstrip("#").strip())
-                if h.lower() not in GENERIC_HEADINGS and not preamble_heading:
-                    preamble_heading = h
-            else:
-                cleaned = strip_md_inline(s.lstrip(">").strip())
-                if cleaned:
-                    preamble_lines.append(cleaned)
+            cleaned = strip_md_inline(stripped.lstrip(">").strip())
+            if cleaned:
+                preamble_lines.append(cleaned)
 
     if preamble_lines:
         result["goal_statement"] = " ".join(preamble_lines[:2])
@@ -162,9 +187,18 @@ def parse_task_doc(path: Path) -> dict:
     return result
 
 
-def parse_md_tasks(path: Path) -> list[dict[str, str]]:
-    """Backward-compatible flat list of all checkboxes."""
-    return parse_task_doc(path)["flat"]
+def parse_task_doc(path: Path) -> dict:
+    try:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return {
+            "goal_statement": "",
+            "goals": [],
+            "flat": [],
+            "needs_you": "",
+            "you_should_know": "",
+        }
+    return parse_task_text(text)
 
 
 def resolve_transcript_path(transcript_path: str, conversation_id: str = "") -> Path | None:
@@ -198,13 +232,37 @@ def resolve_transcript_path(transcript_path: str, conversation_id: str = "") -> 
     return None
 
 
-def parse_latest_update_steps(
-    transcript_path: str, conversation_id: str = ""
-) -> tuple[list[dict[str, str]], int]:
-    """Return (steps, lines_since_update) for the latest update_steps call."""
+def _unquote(val: object) -> str:
+    if not isinstance(val, str):
+        return ""
+    s = val.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        try:
+            decoded = json.loads(s)
+            if isinstance(decoded, str):
+                return decoded
+        except json.JSONDecodeError:
+            pass
+    return s
+
+
+VERDICT_PASS_RE = re.compile(r"(?:^|\n)\s*(?:\*\*)?VERDICT\s*:\s*PASS(?:\*\*)?\b", re.IGNORECASE)
+CITED_CHECK_RE = re.compile(r'[-*]\s+`?[\w./-]+\.[a-zA-Z0-9]+`?\s*:.*["\']|[-*]\s+`?(?:git\s+diff|git\s+status|pytest|python|unittest)', re.IGNORECASE)
+CONV_ID_RE = re.compile(r'"conversationId"\s*:\s*"([a-f0-9-]+)"', re.IGNORECASE)
+SENDER_RE = re.compile(r"sender=([a-f0-9-]+)", re.IGNORECASE)
+
+
+def find_recent_verifier_pass(
+    transcript_path: str,
+    conversation_id: str = "",
+    goal_title: str = "",
+) -> tuple[bool, str]:
+    """Check transcript.jsonl for a real SYSTEM_MESSAGE from a task-verifier subagent
+    returning VERDICT: PASS with at least one cited file/diff check after the last edit to task/goals.
+    """
     p = resolve_transcript_path(transcript_path, conversation_id)
     if not p:
-        return [], 0
+        return False, "transcript.jsonl not found"
     try:
         size = p.stat().st_size
         with p.open("rb") as fh:
@@ -213,67 +271,58 @@ def parse_latest_update_steps(
                 fh.readline()
             chunk = fh.read().decode("utf-8", errors="ignore")
     except OSError:
-        return [], 0
+        return False, "could not read transcript.jsonl"
 
-    lines = chunk.splitlines()
-    for offset, line in enumerate(reversed(lines)):
-        if "update_steps" not in line:
-            continue
+    verifier_ids: set[str] = set()
+    awaiting_verifier_id = False
+    last_pass_step = -1
+    last_pass_detail = ""
+    last_non_task_edit_step = -1
+
+    for idx, line in enumerate(chunk.splitlines()):
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:
             continue
-        for tc in reversed(entry.get("tool_calls") or []):
-            if tc.get("name") != "update_steps":
+
+        etype = entry.get("type") or ""
+        source = entry.get("source") or ""
+
+        if etype == "PLANNER_RESPONSE":
+            for tc in entry.get("tool_calls") or []:
+                name = tc.get("name") or ""
+                args = tc.get("args") or {}
+                if name == "invoke_subagent":
+                    tname = _unquote(args.get("TypeName"))
+                    if tname == "task-verifier":
+                        awaiting_verifier_id = True
+                elif name in ("edit_file", "write_file"):
+                    fpath = _unquote(args.get("Path"))
+                    if fpath and not is_task_file_path(Path(fpath)):
+                        last_non_task_edit_step = idx
+
+        elif etype == "GENERIC" and awaiting_verifier_id:
+            content = str(entry.get("content") or "")
+            m_cid = CONV_ID_RE.search(content)
+            if m_cid:
+                verifier_ids.add(m_cid.group(1))
+                awaiting_verifier_id = False
+
+        elif etype == "SYSTEM_MESSAGE" and source == "SYSTEM" and verifier_ids:
+            content = str(entry.get("content") or "")
+            m_sender = SENDER_RE.search(content)
+            if not m_sender or m_sender.group(1) not in verifier_ids:
                 continue
-            raw_steps = (tc.get("args") or {}).get("steps")
-            if isinstance(raw_steps, str):
-                try:
-                    raw_steps = json.loads(raw_steps)
-                except json.JSONDecodeError:
-                    continue
-            if isinstance(raw_steps, list):
-                out: list[dict[str, str]] = []
-                for s in raw_steps:
-                    if isinstance(s, dict) and s.get("title"):
-                        out.append(
-                            {
-                                "status": str(s.get("status", "pending")),
-                                "title": strip_md_inline(str(s["title"])),
-                            }
-                        )
-                return out, offset
-    return [], 0
+            if VERDICT_PASS_RE.search(content) and CITED_CHECK_RE.search(content):
+                # Optional match: if multiple goals exist, accept if goal words appear or latest pass is fresh
+                last_pass_step = idx
+                last_pass_detail = f"verified by task-verifier ({m_sender.group(1)[:8]})"
 
-
-def sync_steps_to_tasks_md(steps: list[dict[str, str]], conversation_id: str) -> Path | None:
-    """Mirror live update_steps to ~/.gemini/antigravity-cli/brain/<conv_id>/tasks.md so it's clickable."""
-    if not conversation_id or not steps:
-        return None
-    brain_dir = Path.home() / ".gemini" / "antigravity-cli" / "brain" / conversation_id
-    if not brain_dir.is_dir():
-        return None
-    out_path = brain_dir / "tasks.md"
-    mark_map = {
-        "done": "x",
-        "in_progress": "/",
-        "failed": "!",
-        "blocked": "!",
-        "skipped": "-",
-        "pending": " ",
-    }
-    lines = ["# Tasks", ""]
-    for s in steps:
-        mark = mark_map.get(s.get("status", "pending"), " ")
-        lines.append(f"- [{mark}] {s.get('title', '')}")
-    content = "\n".join(lines) + "\n"
-    try:
-        if out_path.is_file() and out_path.read_text(encoding="utf-8", errors="ignore") == content:
-            return out_path
-        out_path.write_text(content, encoding="utf-8")
-        return out_path
-    except OSError:
-        return None
+    if last_pass_step < 0:
+        return False, "no task-verifier VERDICT: PASS with cited file/diff checks found in transcript"
+    if last_non_task_edit_step > last_pass_step:
+        return False, "workspace files were edited after the last task-verifier PASS; re-run task-verifier"
+    return True, last_pass_detail
 
 
 def parse_modern_pi_goal(cwd: Path, project_dir: Path | None = None) -> dict[str, str] | None:
@@ -302,13 +351,16 @@ def parse_modern_pi_goal(cwd: Path, project_dir: Path | None = None) -> dict[str
             title = gfile.stem
             now_line = ""
             needs_line = ""
+            ysk_line = ""
             for raw in lines:
                 s = raw.strip()
                 if s.startswith("# ") and title == gfile.stem:
                     title = s[2:].strip()
                 elif s.lower().startswith("needs you:"):
                     needs_line = s.split(":", 1)[1].strip()
+                elif s.lower().startswith("you should know:"):
+                    ysk_line = s.split(":", 1)[1].strip()
                 elif s.lower().startswith("now:"):
                     now_line = s.split(":", 1)[1].strip()
-            return {"title": title, "needs": needs_line, "now": now_line}
+            return {"title": title, "needs": needs_line, "ysk": ysk_line, "now": now_line}
     return None

@@ -33,9 +33,9 @@ def run_script(script: Path, payload: dict, cwd: Path | None = None) -> str:
 
 
 class TestTaskLib(unittest.TestCase):
-    def test_hierarchical_parse_and_log_cutoff(self) -> None:
+    def test_hierarchical_parse_log_cutoff_and_callouts(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            p = Path(td) / "task.md"
+            p = Path(td) / "goals.md"
             p.write_text(
                 "# Goal\n"
                 "Verify layer 16 steering stability.\n\n"
@@ -50,7 +50,9 @@ class TestTaskLib(unittest.TestCase):
                 "```\n\n"
                 "## Log\n"
                 "- [ ] Checkbox inside log must be ignored\n"
-                "- 2026-12-31: Baseline verified in outputs/base.json\n\n"
+                "- 2026-12-31: Baseline verified in outputs/base.json\n"
+                "- You should know: sweep takes 8 min per alpha.\n"
+                "- Needs you: include layer 20 too?\n\n"
                 "## Appendix\n"
                 "- [ ] Checkbox inside appendix must be ignored\n",
                 encoding="utf-8",
@@ -60,19 +62,40 @@ class TestTaskLib(unittest.TestCase):
             self.assertEqual(len(doc["goals"]), 2)
             self.assertEqual(doc["goals"][0]["status"], "done")
             self.assertEqual(len(doc["goals"][1]["tasks"]), 3)
+            self.assertEqual(doc["you_should_know"], "sweep takes 8 min per alpha.")
+            self.assertEqual(doc["needs_you"], "include layer 20 too?")
             self.assertTrue(all("Fake" not in i["title"] for i in doc["flat"]))
             self.assertTrue(all("ignored" not in i["title"] for i in doc["flat"]))
 
 
 class TestStatusLine(unittest.TestCase):
-    def test_empty_dir_prints_nothing(self) -> None:
+    def test_empty_dir_stays_silent_even_with_transcript(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            out = run_script(STATUSLINE, {"cwd": td, "terminal_width": 100})
+            tr = Path(td) / "transcript.jsonl"
+            tr.write_text(
+                json.dumps(
+                    {
+                        "type": "PLANNER_RESPONSE",
+                        "tool_calls": [
+                            {
+                                "name": "update_steps",
+                                "args": {"steps": '[{"status":"in_progress","title":"Transient step"}]'},
+                            }
+                        ],
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            out = run_script(
+                STATUSLINE,
+                {"cwd": td, "transcript_path": str(tr), "terminal_width": 100},
+            )
             self.assertEqual(out, "")
 
-    def test_renders_clickable_goal_and_collapses_done(self) -> None:
+    def test_renders_clickable_goal_callouts_and_collapses_done(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            p = Path(td) / "task.md"
+            p = Path(td) / "goals.md"
             p.write_text(
                 "# Goal\n"
                 "Ship clean CLI widget.\n\n"
@@ -83,14 +106,20 @@ class TestStatusLine(unittest.TestCase):
                 "  - [/] Running step\n"
                 "  - [ ] Next step\n"
                 "- [ ] Pending goal\n"
-                "  - [ ] Hidden pending subtask\n",
+                "  - [ ] Hidden pending subtask\n\n"
+                "## Log\n"
+                "- You should know: uses stdlib only.\n"
+                "- Needs you: pick default filename?\n",
                 encoding="utf-8",
             )
             out = run_script(STATUSLINE, {"cwd": td, "terminal_width": 110})
             self.assertIn("\033]8;;file://", out)
+            self.assertIn("goals.md", out)
             self.assertIn("Ship clean CLI widget.", out)
             self.assertIn("1/3", out)
             self.assertIn("Running step", out)
+            self.assertIn("Needs you:", out)
+            self.assertIn("You should know:", out)
             self.assertNotIn("Done goal", out)
             self.assertNotIn("Finished step", out)
             self.assertNotIn("Hidden pending subtask", out)
@@ -104,6 +133,173 @@ class TestStatusLine(unittest.TestCase):
 
 
 class TestHooks(unittest.TestCase):
+    def test_pre_tool_use_verifier_gate_and_goal_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            goals_md = td_path / "goals.md"
+            goals_md.write_text(
+                "# Goal\nOriginal user goal.\n\n"
+                "- [/] First user goal\n"
+                "  - [/] Subtask A\n",
+                encoding="utf-8",
+            )
+            tr = td_path / "transcript.jsonl"
+            tr.write_text("", encoding="utf-8")
+
+            # 1. Sub-task [x] is allowed without task-verifier
+            res = json.loads(
+                run_script(
+                    HOOK,
+                    {
+                        "hookEventName": "PreToolUse",
+                        "transcriptPath": str(tr),
+                        "toolCall": {
+                            "name": "edit_file",
+                            "args": {
+                                "Path": str(goals_md),
+                                "Target": "  - [/] Subtask A",
+                                "Replacement": "  - [x] Subtask A",
+                            },
+                        },
+                    },
+                )
+            )
+            self.assertEqual(res["decision"], "allow")
+
+            # 2. Level-1 goal [x] WITHOUT task-verifier PASS is DENIED
+            res = json.loads(
+                run_script(
+                    HOOK,
+                    {
+                        "hookEventName": "PreToolUse",
+                        "transcriptPath": str(tr),
+                        "toolCall": {
+                            "name": "edit_file",
+                            "args": {
+                                "Path": str(goals_md),
+                                "Target": "- [/] First user goal",
+                                "Replacement": "- [x] First user goal",
+                            },
+                        },
+                    },
+                )
+            )
+            self.assertEqual(res["decision"], "deny")
+            self.assertIn("task-verifier", res["reason"])
+
+            # 3. Record real task-verifier invocation + SYSTEM_MESSAGE PASS with cited check
+            tr.write_text(
+                "\n".join(
+                    [
+                        json.dumps(
+                            {
+                                "type": "PLANNER_RESPONSE",
+                                "source": "MODEL",
+                                "tool_calls": [
+                                    {
+                                        "name": "invoke_subagent",
+                                        "args": {"TypeName": '"task-verifier"'},
+                                    }
+                                ],
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "GENERIC",
+                                "source": "MODEL",
+                                "content": 'Created subagent:\n{"conversationId": "deadbeef-1234"}',
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "type": "SYSTEM_MESSAGE",
+                                "source": "SYSTEM",
+                                "content": (
+                                    "[Message] sender=deadbeef-1234 content=VERDICT: PASS\n"
+                                    'CHECKS:\n- scripts/task-hook.py: "decision": "deny" -> verified gate'
+                                ),
+                            }
+                        ),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            # Now level-1 goal [x] is ALLOWED
+            res = json.loads(
+                run_script(
+                    HOOK,
+                    {
+                        "hookEventName": "PreToolUse",
+                        "transcriptPath": str(tr),
+                        "toolCall": {
+                            "name": "edit_file",
+                            "args": {
+                                "Path": str(goals_md),
+                                "Target": "- [/] First user goal",
+                                "Replacement": "- [x] First user goal",
+                            },
+                        },
+                    },
+                )
+            )
+            self.assertEqual(res["decision"], "allow")
+
+            # 4. Rewriting # Goal statement prompts user ("ask")
+            res = json.loads(
+                run_script(
+                    HOOK,
+                    {
+                        "hookEventName": "PreToolUse",
+                        "transcriptPath": str(tr),
+                        "toolCall": {
+                            "name": "edit_file",
+                            "args": {
+                                "Path": str(goals_md),
+                                "Target": "Original user goal.",
+                                "Replacement": "Sneaky rewritten goal.",
+                            },
+                        },
+                    },
+                )
+            )
+            self.assertEqual(res["decision"], "ask")
+
+            # 5. Editing a non-goal file invalidates earlier PASS -> denied again
+            with tr.open("a", encoding="utf-8") as fh:
+                fh.write(
+                    json.dumps(
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "source": "MODEL",
+                            "tool_calls": [
+                                {"name": "edit_file", "args": {"Path": '"/tmp/app.py"'}}
+                            ],
+                        }
+                    )
+                    + "\n"
+                )
+            res = json.loads(
+                run_script(
+                    HOOK,
+                    {
+                        "hookEventName": "PreToolUse",
+                        "transcriptPath": str(tr),
+                        "toolCall": {
+                            "name": "edit_file",
+                            "args": {
+                                "Path": str(goals_md),
+                                "Target": "- [/] First user goal",
+                                "Replacement": "- [x] First user goal",
+                            },
+                        },
+                    },
+                )
+            )
+            self.assertEqual(res["decision"], "deny")
+            self.assertIn("re-run task-verifier", res["reason"])
+
     def test_session_start_pre_invocation_and_stop(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
@@ -115,7 +311,6 @@ class TestHooks(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # SessionStart injects summary and records mtime baseline
             h = json.loads(
                 run_script(
                     HOOK,
@@ -131,7 +326,6 @@ class TestHooks(unittest.TestCase):
             self.assertIn("injectSteps", h)
             self.assertIn("Keep tasks synced.", h["injectSteps"][0]["systemMessage"]["systemMessage"])
 
-            # PreInvocation invocationNum=1 stays silent (cache-safe)
             h = json.loads(
                 run_script(
                     HOOK,
@@ -148,7 +342,6 @@ class TestHooks(unittest.TestCase):
             )
             self.assertEqual(h, {})
 
-            # PreInvocation turn 1 with unchanged file stays silent
             h = json.loads(
                 run_script(
                     HOOK,
@@ -165,7 +358,6 @@ class TestHooks(unittest.TestCase):
             )
             self.assertEqual(h, {})
 
-            # External edit triggers immediate PreInvocation update
             time.sleep(0.02)
             task_md.write_text(task_md.read_text() + "  - [ ] Added by user\n", encoding="utf-8")
             h = json.loads(
@@ -184,7 +376,6 @@ class TestHooks(unittest.TestCase):
             )
             self.assertIn("was updated", h["injectSteps"][0]["systemMessage"]["systemMessage"])
 
-            # Stop nudges once when [/] remains, never loops when continuationActive=True
             s1 = json.loads(
                 run_script(
                     HOOK,
