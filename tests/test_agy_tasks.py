@@ -374,7 +374,7 @@ class TestHooks(unittest.TestCase):
                     },
                 )
             )
-            self.assertIn("was updated", h["injectSteps"][0]["systemMessage"]["systemMessage"])
+            self.assertIn("was edited", h["injectSteps"][0]["systemMessage"]["systemMessage"])
 
             s1 = json.loads(
                 run_script(
