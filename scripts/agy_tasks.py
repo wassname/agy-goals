@@ -24,7 +24,7 @@ TASK_CANDIDATES = (
 )
 TASK_BASENAMES = {"goals.md", "goal.md", "task.md", "tasks.md", "TASKS.md"}
 GENERIC_H = {"task", "tasks", "goal", "goals", "todo", "todos"}
-APPENDIX_H = {"log", "appendix", "notes", "evidence", "changelog", "history"}
+APPENDIX_H = {"log", "appendix", "notes", "evidence", "changelog", "history", "result mock-up", "result mockup", "judging", "could look done without being done"}
 
 CHECKBOX_RE = re.compile(r"^([ \t]*)(?:[-*]|\d+[.)])\s+\[([ xX/~*>!\?-]?)\]\s+(.+?)\s*$")
 LEAD_NUM_RE = re.compile(r"^(?:#?\d+[.):]?)\s+")
@@ -76,7 +76,7 @@ def find_task_file(cwd: Path, stop: Path | None = None) -> Path | None:
 
 def parse_text(text: str) -> dict:
     doc: dict = {"goal_statement": "", "goals": [], "flat": [], "needs_you": "", "you_should_know": ""}
-    in_fence = in_fm = in_app = False
+    in_fence = in_fm = in_app = preamble_done = False
     heading, preamble, raw = "", [], []
 
     for idx, line in enumerate(text.splitlines(), 1):
@@ -100,18 +100,29 @@ def parse_text(text: str) -> dict:
             continue
         if s.startswith("#"):
             h = strip_md(s.lstrip("#").strip())
-            if h.lower() in APPENDIX_H:
+            hl = h.lower()
+            if hl in APPENDIX_H or hl.startswith("could look done"):
                 in_app = True
-            elif not in_app and not raw and h.lower() not in GENERIC_H and not heading:
+                if preamble:
+                    preamble_done = True
+            elif hl in GENERIC_H:
+                in_app = False
+                if preamble:
+                    preamble_done = True
+            elif not in_app and not raw and not heading:
                 heading = h
             continue
         if in_app:
             continue
         if m := CHECKBOX_RE.match(line):
             raw.append((len(m.group(1).replace("\t", "  ")), {"status": status_of(m.group(2)), "title": strip_md(m.group(3))}))
-        elif not raw and s and not s.startswith("<!--"):
-            if cleaned := strip_md(s.lstrip(">").strip()):
-                preamble.append(cleaned)
+        elif not raw and not preamble_done:
+            if not s:
+                if preamble:
+                    preamble_done = True
+            elif not s.startswith("<!--"):
+                if cleaned := strip_md(s.lstrip(">").strip()):
+                    preamble.append(cleaned)
 
     doc["goal_statement"] = " ".join(preamble[:2]) if preamble else heading
     if raw:

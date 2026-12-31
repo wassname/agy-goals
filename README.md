@@ -69,7 +69,7 @@ agy plugin uninstall agy-tasks
 
 ## How to use
 
-Run `/agy-tasks:goals` inside an `agy` session to draft a `goals.md` with the agent, or create `goals.md` (or `task.md`) by hand in your repository root. Once the file exists, the status bar and hooks activate automatically with no extra commands.
+Run `/agy-tasks:goals <idea>` inside an `agy` session to align on your goal (the skill inspects the repo read-only, proposes outcome-focused goals, asks up to 3–4 consequential questions with `ask_question`, then writes `goals.md`), or create `goals.md` / `task.md` by hand in your repository root. Once the file exists, the status bar and hooks activate automatically.
 
 - Edit `# Goal` or level-1 checkboxes directly at any time. The agent sees your changes on the next turn and must ask for confirmation before altering your goal wording.
 - Let the agent manage indented sub-tasks, `## Log` entries, and `Needs you: <question> (default: ...)` lines while it works.
@@ -80,10 +80,10 @@ Run `/agy-tasks:goals` inside an `agy` session to draft a `goals.md` with the ag
 
 The plugin walks up from the current directory to the `.git` root looking for `goals.md`, `goal.md`, `task.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`, or `.agents/task.md`.
 
-- The top `# Goal` paragraph holds your short end-state goal statement.
+- The top `# Goal` first paragraph holds your short end-state summary shown in the bar (longer paragraphs below it stay in the file for the agent and verifier).
 - First-level checkboxes (`- [ ]` or `1. [ ]`) hold observable user end-states (what "done" looks like, such as "eval harness passes spot-checks with no bugs found", rather than activities like "set up eval harness").
 - Indented checkboxes (`  - [ ]`) hold concrete agent tasks to reach each outcome.
-- Optional `## Log` or `## Appendix` sections at the bottom hold dated evidence links, `Needs you:` questions, and `You should know:` notes from `task-verifier`.
+- Optional `## Result mock-up`, `## Could look done without being done`, `## Notes`, `## Log`, and `## Appendix` sections stay hidden from the 5-line widget while remaining visible to the agent and `task-verifier` (`Needs you:` and `You should know:` callouts surface in the bar).
 
 Checkbox glyphs in the status bar: `[ ]` open (`◻`), `[/]` active (`▸`), `[x]` done (`✓`), `[!]` blocked (`!`), `[-]` skipped (`–`).
 

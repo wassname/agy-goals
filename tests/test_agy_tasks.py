@@ -27,9 +27,14 @@ class TestAgyTasks(unittest.TestCase):
             p = Path(td) / "goals.md"
             p.write_text(
                 "# Goal\nVerify layer 16 steering stability across a long sentence that must truncate cleanly.\n\n"
+                "Extra detail paragraph for agent and verifier only, hidden from widget.\n\n"
+                "## Result mock-up\n- [ ] Mockup checkbox must stay hidden\n\n"
+                "## Goals\n"
                 "- [x] Done\n- [/] Active goal with a fairly long title\n  - [x] Sub done\n  - [/] Sub wip\n"
                 + "".join(f"- [ ] Extra {i}\n" for i in range(20))
-                + "```md\n- [ ] Fenced\n```\n## Log\n- [ ] Ignored\n"
+                + "```md\n- [ ] Fenced\n```\n"
+                "## Could look done without being done\n- [ ] Trap checkbox hidden\n"
+                "## Log\n- [ ] Ignored\n"
                 "- Needs you: pick A or B for the long experiment?\n"
                 "- You should know: " + ("long tradeoff explanation " * 8) + "\n",
                 encoding="utf-8",
@@ -44,7 +49,7 @@ class TestAgyTasks(unittest.TestCase):
             self.assertIn("\033]8;;file://", out)
             for want in ("Verify layer 16", "2. Active goal", "Sub wip", "Needs you:", "You should know:"):
                 self.assertIn(want, plain)
-            for nope in ("Done", "Sub done", "Fenced", "Ignored"):
+            for nope in ("Done", "Sub done", "Fenced", "Ignored", "Extra detail", "Mockup checkbox", "Trap checkbox"):
                 self.assertNotIn(nope, plain)
             # Numbered markdown checklists `1. [ ]` also parse cleanly without double numbering
             p.write_text("1. [x] First\n2. [/] Second goal\n  - [ ] Sub\n", encoding="utf-8")
