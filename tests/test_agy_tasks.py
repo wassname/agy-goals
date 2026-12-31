@@ -142,6 +142,55 @@ class TestAgyTasks(unittest.TestCase):
             gm.write_text("<!-- paused -->\n" + gm.read_text(), encoding="utf-8")
             self.assertEqual(json.loads(run("hook", {**base, "continuationActive": False})), {})
 
+    def test_session_scoped_versioned_plans_isolation_and_closed_marker(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d, art, tr = Path(td), Path(td) / "art", Path(td) / "tr.jsonl"
+            art.mkdir()
+            tr.write_text("", encoding="utf-8")
+            gdir = d / ".agents/goals"
+            gdir.mkdir(parents=True)
+            v1 = gdir / "4664ac-v1.md"
+            v1.write_text("# Goal\nSession A v1.\n\n1. [/] First outcome\n  - [/] Sub 1\n", encoding="utf-8")
+
+            cid_a = "d4665515-1df6-4a6a-84f9-cc72fd4664ac"
+            cid_b = "11111111-2222-3333-4444-555555abcdef"
+
+            # Session A sees 4664ac-v1.md; sibling Session B stays completely clean (no cross-pane leak)
+            out_a = ANSI_RE.sub("", run("statusline", {"cwd": td, "conversation_id": cid_a, "terminal_width": 100}))
+            self.assertIn("4664ac-v1.md", out_a)
+            self.assertIn("Session A v1.", out_a)
+            self.assertEqual(run("statusline", {"cwd": td, "conversation_id": cid_b, "terminal_width": 100}), "")
+            self.assertEqual(json.loads(run("hook", {"hookEventName": "SessionStart", "cwd": td, "workspacePaths": [td], "conversationId": cid_b, "artifactDirectoryPath": str(art)})), {})
+
+            # PreToolUse protects session-scoped files just like goals.md
+            ptu = json.loads(run("hook", {"hookEventName": "PreToolUse", "conversationId": cid_a, "transcriptPath": str(tr), "toolCall": {"name": "edit_file", "args": {"Path": str(v1), "Target": "Session A v1.", "Replacement": "Changed."}}}))
+            self.assertEqual(ptu["decision"], "deny")
+            ptu_x = json.loads(run("hook", {"hookEventName": "PreToolUse", "conversationId": cid_a, "transcriptPath": str(tr), "toolCall": {"name": "edit_file", "args": {"Path": str(v1), "Target": "1. [/] First outcome", "Replacement": "1. [x] First outcome"}}}))
+            self.assertEqual(ptu_x["decision"], "deny")
+
+            # Replan writes -v2.md: plugin picks highest vN automatically and preserves -v1.md
+            v2 = gdir / "4664ac-v2.md"
+            v2.write_text("# Goal\nSession A v2.\n\n1. [/] Updated outcome\n", encoding="utf-8")
+            out_a2 = ANSI_RE.sub("", run("statusline", {"cwd": td, "conversation_id": cid_a, "terminal_width": 100}))
+            self.assertIn("4664ac-v2.md", out_a2)
+            self.assertIn("Session A v2.", out_a2)
+
+            # <!-- closed --> clears statusline & hooks even if a repo-root goals.md also exists, while keeping saved files
+            (d / "goals.md").write_text("# Goal\nShared root.\n\n1. [/] Root goal\n", encoding="utf-8")
+            v2.write_text("<!-- closed -->\n" + v2.read_text(encoding="utf-8"), encoding="utf-8")
+            self.assertEqual(run("statusline", {"cwd": td, "conversation_id": cid_a, "terminal_width": 100}), "")
+            self.assertEqual(json.loads(run("hook", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL", "fullyIdle": True, "continuationActive": False, "cwd": td, "workspacePaths": [td], "conversationId": cid_a})), {})
+            # Session B (no session file of its own) still falls back to repo-root goals.md
+            out_b = ANSI_RE.sub("", run("statusline", {"cwd": td, "conversation_id": cid_b, "terminal_width": 100}))
+            self.assertIn("Shared root.", out_b)
+
+            # Non-git subdirectory must NOT escape upward to an unrelated parent goals.md unless inside a git repo
+            sub = d / "untracked_sub"
+            sub.mkdir()
+            self.assertEqual(run("statusline", {"cwd": str(sub), "conversation_id": cid_b, "terminal_width": 100}), "")
+            (d / ".git").mkdir()
+            self.assertIn("Shared root.", ANSI_RE.sub("", run("statusline", {"cwd": str(sub), "conversation_id": cid_b, "terminal_width": 100})))
+
     def test_enable_and_disable(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             cfg = Path(td) / "settings.json"

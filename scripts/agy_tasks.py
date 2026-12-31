@@ -23,6 +23,8 @@ TASK_CANDIDATES = (
     ".agents/goals.md", ".agents/tasks.md", ".agents/task.md",
 )
 TASK_BASENAMES = {"goals.md", "goal.md", "task.md", "tasks.md", "TASKS.md"}
+SESSION_GOAL_RE = re.compile(r"^([a-f0-9]{6,})-v(\d+)\.md$", re.I)
+UUID_IN_PATH_RE = re.compile(r"/brain/([a-f0-9-]{8,})/", re.I)
 GENERIC_H = {"task", "tasks", "goal", "goals", "todo", "todos"}
 APPENDIX_H = {
     "log", "appendix", "notes", "evidence", "changelog", "history",
@@ -34,6 +36,7 @@ LEAD_NUM_RE = re.compile(r"^(?:#?\d+[.):]?)\s+")
 SLOP_RE = re.compile(r"^slop\s*:\s*", re.I)
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 PAUSED_RE = re.compile(r"<!--\s*paused\s*-->", re.I)
+CLOSED_RE = re.compile(r"<!--\s*closed\s*-->", re.I)
 NEEDS_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?needs\s+you(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
 YSK_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?you\s+should\s+know(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
 NOW_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?now(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
@@ -64,19 +67,72 @@ def status_of(mark: str) -> str:
     return "skipped" if mark == "-" else "pending"
 
 
-def find_task_file(cwd: Path, stop: Path | None = None) -> Path | None:
+def is_goal_file(path: Path) -> bool:
+    return path.name in TASK_BASENAMES or (path.parent.name == "goals" and bool(SESSION_GOAL_RE.match(path.name)))
+
+
+def extract_conv_id(payload: dict) -> str:
+    for key in ("conversationId", "conversation_id", "session_id"):
+        if isinstance(v := payload.get(key), str) and v.strip():
+            return v.strip()
+    for key in ("transcriptPath", "transcript_path", "artifactDirectoryPath"):
+        if isinstance(v := payload.get(key), str) and (m := UUID_IN_PATH_RE.search(v)):
+            return m.group(1)
+    return ""
+
+
+def _session_tokens(conv_id: str) -> set[str]:
+    clean = re.sub(r"[^a-f0-9]", "", conv_id.lower())
+    if len(clean) < 6:
+        return {clean} if clean else set()
+    return {clean[-6:], clean[:6], conv_id.lower()}
+
+
+def _is_closed_file(path: Path) -> bool:
     try:
-        cur = cwd.resolve()
+        with path.open("rb") as fh:
+            return bool(CLOSED_RE.search(fh.read(128 * 1024).decode("utf-8", errors="ignore")))
+    except OSError:
+        return False
+
+
+def find_task_file(cwd: Path, stop: Path | None = None, conv_id: str = "") -> Path | None:
+    try:
+        start = cwd.resolve()
     except OSError:
         return None
     stop_res = stop.resolve() if stop else None
+    chain, cur, anchored = [], start, False
     for _ in range(12):
-        for rel in TASK_CANDIDATES:
-            if (p := cur / rel).is_file():
-                return p
-        if (cur / ".git").exists() or (stop_res and cur == stop_res) or cur.parent == cur:
+        chain.append(cur)
+        if (cur / ".git").exists() or (stop_res and cur == stop_res):
+            anchored = True
+            break
+        if cur.parent == cur:
             break
         cur = cur.parent
+    dirs = chain if anchored else [start]
+
+    if tokens := _session_tokens(conv_id):
+        for d in dirs:
+            gdir = d / ".agents/goals"
+            if not gdir.is_dir():
+                continue
+            matches: list[tuple[int, Path]] = []
+            try:
+                for p in gdir.iterdir():
+                    if p.is_file() and (m := SESSION_GOAL_RE.match(p.name)) and m.group(1).lower() in tokens:
+                        matches.append((int(m.group(2)), p))
+            except OSError:
+                continue
+            if matches:
+                _, latest = max(matches, key=lambda x: x[0])
+                return None if _is_closed_file(latest) else latest
+
+    for d in dirs:
+        for rel in TASK_CANDIDATES:
+            if (p := d / rel).is_file():
+                return None if _is_closed_file(p) else p
     return None
 
 
@@ -85,6 +141,7 @@ def parse_text(text: str) -> dict:
         "goal_statement": "", "goals": [], "flat": [],
         "needs_you": "", "you_should_know": "", "now": "",
         "paused": bool(PAUSED_RE.search(text)),
+        "closed": bool(CLOSED_RE.search(text)),
         "result_mockup": "", "result_mockup_approved": False, "trap": "",
     }
     in_fence = in_fm = in_app = preamble_done = False
@@ -282,19 +339,28 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
     return ([hdr] + [ln for _, ln in body_items] + callouts)[:MAX_TOTAL_LINES]
 
 
+def display_label(task_file: Path, cwd: Path) -> str:
+    if task_file.parent.name == "goals" and SESSION_GOAL_RE.match(task_file.name):
+        return task_file.name
+    try:
+        return str(task_file.relative_to(cwd))
+    except ValueError:
+        return task_file.name
+
+
 def cmd_statusline() -> int:
     try:
         payload = json.load(sys.stdin)
         ws = payload.get("workspace") or {}
         cwd = Path(ws.get("current_dir") or payload.get("cwd") or os.getcwd())
-        task_file = find_task_file(cwd, Path(ws["project_dir"]) if ws.get("project_dir") else None)
+        conv_id = extract_conv_id(payload)
+        task_file = find_task_file(cwd, Path(ws["project_dir"]) if ws.get("project_dir") else None, conv_id=conv_id)
         if not task_file:
             return 0
-        try:
-            rel = str(task_file.relative_to(cwd))
-        except ValueError:
-            rel = task_file.name
-        if out := render_statusline(rel, parse_file(task_file), int(payload.get("terminal_width") or 100), task_file):
+        doc = parse_file(task_file)
+        if doc["closed"]:
+            return 0
+        if out := render_statusline(display_label(task_file, cwd), doc, int(payload.get("terminal_width") or 100), task_file):
             sys.stdout.write("\n".join(out) + "\n")
     except Exception:
         return 0
@@ -348,7 +414,7 @@ def verify_transcript_pass(transcript_path: str, conv_id: str) -> tuple[bool, st
                 n, a = tc.get("name") or "", tc.get("args") or {}
                 if n == "invoke_subagent" and _unquote(a.get("TypeName")) == "task-verifier":
                     awaiting += 1
-                elif n in ("edit_file", "write_file") and (fp := _unquote(a.get("Path"))) and Path(fp).name not in TASK_BASENAMES:
+                elif n in ("edit_file", "write_file") and (fp := _unquote(a.get("Path"))) and not is_goal_file(Path(fp)):
                     last_edit = idx
         elif et == "GENERIC" and awaiting > 0:
             if m := CONV_ID_RE.search(str(e.get("content") or "")):
@@ -387,7 +453,7 @@ def pre_tool_use(payload: dict) -> dict:
     if tool not in ("edit_file", "write_file") or not isinstance(raw := args.get("Path"), str):
         return {"decision": "allow"}
     path = Path(raw)
-    if path.name not in TASK_BASENAMES or not path.is_file():
+    if not is_goal_file(path) or not path.is_file():
         return {"decision": "allow"}
     try:
         before_text = path.read_text(encoding="utf-8", errors="ignore")
@@ -419,8 +485,8 @@ def pre_tool_use(payload: dict) -> dict:
             "decision": "deny",
             "reason": (
                 f"Cannot modify user-owned section(s) in `{path.name}` ({' and '.join(parts)}). "
-                "Write proposed revisions under a `## Slop:` heading (e.g. `## Slop: Proposed replan`) "
-                "or ask the user to edit `goals.md` directly."
+                "Write proposed revisions under a `## Slop:` heading, create the next version (`<last6>-v2.md`) after user approval, "
+                "or ask the user to edit the file directly."
             ),
         }
     return {"decision": "allow"}
@@ -469,14 +535,14 @@ def cmd_hook() -> int:
         tc = payload.get("toolCall") or {}
         raw_p = (tc.get("args") or {}).get("Path")
         art = payload.get("artifactDirectoryPath")
-        if isinstance(raw_p, str) and Path(raw_p).name in TASK_BASENAMES and Path(raw_p).is_file() and art:
+        if isinstance(raw_p, str) and is_goal_file(Path(raw_p)) and Path(raw_p).is_file() and art:
             sf = Path(art) / "scratch/.agy_tasks_hook_state.json"
-            cid = str(payload.get("conversationId") or "default")
+            cid = extract_conv_id(payload) or "default"
             try:
                 st = json.loads(sf.read_text(encoding="utf-8")) if sf.is_file() else {}
                 prev = st.get(cid) or {}
                 step_idx = int(payload.get("stepIdx") or prev.get("step_idx") or 0)
-                st[cid] = {"mtime_ns": Path(raw_p).stat().st_mtime_ns, "step_idx": step_idx}
+                st[cid] = {"path": str(Path(raw_p).resolve()), "mtime_ns": Path(raw_p).stat().st_mtime_ns, "step_idx": step_idx}
                 sf.parent.mkdir(parents=True, exist_ok=True)
                 sf.write_text(json.dumps(st), encoding="utf-8")
             except Exception:
@@ -488,11 +554,12 @@ def cmd_hook() -> int:
     if not cwd_str:
         return emit({})
     cwd = Path(cwd_str)
-    tf = find_task_file(cwd, Path(ws[0]) if ws else None)
+    conv_id = extract_conv_id(payload)
+    tf = find_task_file(cwd, Path(ws[0]) if ws else None, conv_id=conv_id)
     if not tf:
         return emit({})
     doc = parse_file(tf)
-    if not doc["flat"] and not doc["goal_statement"] and not doc["now"]:
+    if doc["closed"] or (not doc["flat"] and not doc["goal_statement"] and not doc["now"]):
         return emit({})
     try:
         rel = str(tf.relative_to(cwd))
@@ -502,8 +569,9 @@ def cmd_hook() -> int:
     in_prog = [i for i in doc["flat"] if i["status"] == "in_progress"]
     has_open = any(i["status"] in ("in_progress", "blocked", "pending") for i in doc["flat"]) or ((doc["goal_statement"] or doc["now"]) and not doc["flat"])
     sf = Path(payload["artifactDirectoryPath"]) / "scratch/.agy_tasks_hook_state.json" if payload.get("artifactDirectoryPath") else None
-    cid = str(payload.get("conversationId") or "default")
+    cid = conv_id or "default"
     mtime = tf.stat().st_mtime_ns if tf.is_file() else 0
+    tf_str = str(tf.resolve())
 
     def load_st() -> dict:
         try:
@@ -521,7 +589,7 @@ def cmd_hook() -> int:
 
     if ev == "SessionStart" and has_open:
         st = load_st()
-        st[cid] = {"mtime_ns": mtime, "step_idx": 0}
+        st[cid] = {"path": tf_str, "mtime_ns": mtime, "step_idx": 0}
         save_st(st)
         tail = f"\n`{rel}` is paused (`<!-- paused -->`): treat as context only unless the user asks." if doc["paused"] else f"\nThe user's goal outranks summaries. Keep `{rel}` updated as you work."
         return emit({"injectSteps": [{"systemMessage": {"systemMessage": summarize(rel, doc, include_mockup=True) + tail}}]})
@@ -531,14 +599,14 @@ def cmd_hook() -> int:
         st = load_st()
         prev = st.get(cid) or {}
         if prev.get("mtime_ns") is None:
-            st[cid] = {"mtime_ns": mtime, "step_idx": step}
+            st[cid] = {"path": tf_str, "mtime_ns": mtime, "step_idx": step}
             save_st(st)
             return emit({})
-        changed = prev["mtime_ns"] != mtime
+        changed = prev.get("mtime_ns") != mtime or (bool(prev.get("path")) and prev.get("path") != tf_str)
         stale = (not doc["paused"]) and (step - int(prev.get("step_idx", step))) >= REMIND_STEPS
         if not (changed or stale):
             return emit({})
-        st[cid] = {"mtime_ns": mtime, "step_idx": step}
+        st[cid] = {"path": tf_str, "mtime_ns": mtime, "step_idx": step}
         save_st(st)
         prefix = f"`{rel}` was edited (if by the user, their text stands). " if changed else "Step back and check the goal. "
         return emit({"injectSteps": [{"systemMessage": {"systemMessage": prefix + summarize(rel, doc, include_mockup=changed)}}]})

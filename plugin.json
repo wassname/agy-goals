@@ -3,7 +3,7 @@
   "name": "agy-tasks",
   "displayName": "AGY Tasks",
   "version": "0.2.0",
-  "description": "Plain-markdown goal and task tracking (goals.md / task.md) with a clickable CLI statusLine widget, lifecycle hooks, and a read-only goal verifier subagent.",
+  "description": "Plain-markdown session-scoped goal and task tracking (.agents/goals/<id>-v1.md / goals.md) with a clickable CLI statusLine widget, lifecycle hooks, and a read-only goal verifier subagent.",
   "license": "MIT",
   "author": {
     "name": "wassname",
@@ -12,7 +12,7 @@
   "repository": "https://github.com/wassname/agy-tasks",
   "keywords": ["antigravity", "tasks", "goals", "statusline", "hooks", "markdown"],
   "suggestedPrompts": [
-    "Create a task.md with our goal statement, top-level goals, and initial tasks",
-    "Audit task.md against the current repo state and verify completed goals"
+    "Plan and create a session goal file with our end-state, numbered outcomes, and initial tasks",
+    "Audit our active goal file against the current repo state and verify completed goals"
   ]
 }

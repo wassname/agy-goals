@@ -2,7 +2,7 @@
 
 Plain-markdown goal and task tracking for Google Antigravity CLI (`agy`) using only the Python standard library.
 
-Put a `goals.md` (or `task.md`) file in your repository. The plugin pins your goal statement, active tasks, and review callouts in a clickable bar below the prompt. Lifecycle hooks keep the agent aligned across sessions, and a tool hook blocks top-level goal tick-offs until a fresh read-only subagent verifies the diff and cited files.
+Run `/agy-tasks:goals <idea>` to plan a session-scoped goal file (`.agents/goals/<last6>-v1.md`, keyed to your conversation ID so multiple panes in the same repo never collide and replans save as `-v2.md`), or drop a shared `goals.md` / `task.md` in your repository root. The plugin pins your goal statement, active tasks, and review callouts in a clickable bar below the prompt. Lifecycle hooks keep the agent aligned across sessions, and a tool hook blocks top-level goal tick-offs until a fresh read-only subagent verifies the diff and cited files.
 
 <img width="1135" height="253" alt="image" src="https://github.com/user-attachments/assets/78c28a4e-fb10-487b-8950-96bbd8e37e85" />
 
@@ -69,20 +69,23 @@ agy plugin uninstall agy-tasks
 
 ## How to use
 
-Run `/agy-tasks:goals <idea>` inside an `agy` session to align on your goal (the skill inspects the repo read-only, drafts `# Goal`, numbered end-states, an optional `## Result mock-up`, and a `## Could look done without being done` check, grills you in 1–2 `ask_question` rounds, then writes `goals.md`), or create `goals.md` / `task.md` by hand in your repository root. Once the file exists, the status bar and hooks activate automatically.
+Run `/agy-tasks:goals <idea>` inside an `agy` session to align on your goal (the skill inspects the repo read-only, drafts `# Goal`, numbered end-states, an optional `## Result mock-up`, and a `## Could look done without being done` check, grills you in 1–2 `ask_question` rounds, then writes `.agents/goals/<last6>-v1.md` using the last 6 chars of your `Conversation ID`), or create a shared `goals.md` / `task.md` by hand in your repository root. Once the file exists, the status bar and hooks activate automatically — and resuming with `agy -c` reattaches the same session goal.
 
 Everything after setup works in plain English with the agent (no rigid subcommands to memorize):
 
-- Say "replan", "pause goals", "resume goals", "audit goals.md", or "close/archive this plan" (moves `goals.md` to `.agents/archive/YYYY-MM-DD-goals.md` so the bottom bar clears). Prefixing `/agy-tasks:goals` works too, or just ask normally.
-- Edit `# Goal`, approved `## Result mock-up`, or level-1 checkboxes directly at any time. The agent sees your changes on the next turn and cannot rewrite user-owned sections (`PreToolUse` denies edits even under `always-proceed`; agent proposals go under `## Slop:`).
+- Say **"replan"** (writes `<last6>-v2.md` so `-v1.md` stays saved as history), **"pause goals"** (`<!-- paused -->`), **"resume goals"**, **"audit goals"**, or **"close this plan"** (adds `<!-- closed -->` to clear the bottom bar and silence hooks while preserving the saved plan file). Prefixing `/agy-tasks:goals` works too, or just ask normally.
+- Edit `# Goal`, approved `## Result mock-up`, or level-1 checkboxes directly at any time. The agent sees your changes on the next turn and cannot rewrite user-owned sections (`PreToolUse` denies edits even under `always-proceed`; agent proposals go under `## Slop:` or a new `-v2.md` after approval).
 - Mark agent-drafted sections with `## Slop:` (for example `## Slop: Notes`) so they stay editable by the agent and never outrank your goal; remove `Slop:` to approve a section.
 - Use `Now: <step>` under `## Log` for open-ended exploration (rendered as `→ Now:` when no subtask is active), and `<!-- paused -->` to silence reminders and `Stop` nudges while keeping the bar visible as `(paused)`.
 - When the agent tries to tick a level-1 goal `[x]`, the `PreToolUse` hook denies the edit until the read-only `task-verifier` subagent inspects `git diff` and cited files and replies `VERDICT: PASS`. Any `YOU SHOULD KNOW:` tradeoff flagged by `task-verifier` goes into `## Log` and surfaces in the bottom bar.
-- For unattended loops, pair `goals.md` with Antigravity's built-in `/schedule` or `/goal` commands.
+- For unattended loops, pair your goal file with Antigravity's built-in `/schedule` or `/goal` commands.
 
 ## File format
 
-The plugin walks up from the current directory to the `.git` root looking for `goals.md`, `goal.md`, `task.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`, or `.agents/task.md`.
+Lookup order (walking up from the current directory to the `.git` root):
+
+1. **Session-scoped (default for `/agy-tasks:goals`):** `.agents/goals/<last6>-v<N>.md` matching the active `conversation_id`, picking the highest `vN`. If that latest version contains `<!-- closed -->`, the bar stays clear and hooks stay off without falling back to any root file.
+2. **Repo-shared fallback:** `goals.md`, `goal.md`, `task.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`, or `.agents/task.md` (when no session file exists for the current conversation).
 
 - The top `# Goal` first paragraph holds one short end-state sentence (~80 chars) shown in the bar; longer context/constraints belong in a second paragraph below it (read by the agent and verifier, hidden from the widget).
 - First-level numbered checkboxes (`1. [ ]`, or `- [ ]`) hold observable user end-states (what "done" looks like, such as "eval harness passes spot-checks with no bugs found", rather than activities like "set up eval harness").

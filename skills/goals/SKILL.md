@@ -1,11 +1,11 @@
 ---
 name: goals
-description: Plan (with ask_question grilling, GOAL + RESULT MOCK-UP), create, replan, pause/resume, audit, verify, or prune a root goals.md or task.md file rendered live in the Antigravity CLI status bar.
+description: Plan (with ask_question grilling, GOAL + RESULT MOCK-UP), create, replan (-v2), pause/resume, close, audit, or verify a session-scoped .agents/goals/<last6>-v1.md (or root goals.md) rendered live in the Antigravity CLI status bar.
 ---
 
-# Goals & Tasks (`goals.md` / `task.md`, `/agy-tasks:goals`)
+# Goals & Tasks (`.agents/goals/<last6>-v1.md`, `/agy-tasks:goals`)
 
-Manage a plain-markdown `goals.md` (also recognizes `goal.md`, `task.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`) rendered live below the prompt and enforced by `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop` hooks.
+Manage a plain-markdown session goal file at `.agents/goals/<last6>-v1.md` (where `<last6>` is the last 6 hex characters of your `Conversation ID` in `<user_information>`, e.g. `.agents/goals/4664ac-v1.md`) rendered live below the prompt and enforced by `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop` hooks. Manual repo-root `goals.md` / `task.md` files also work as a fallback when no session file exists.
 
 ## Planning flow (`/agy-tasks:goals <idea>`)
 
@@ -18,8 +18,8 @@ Skip straight to writing if the user already gave concrete outcomes or asks to s
    - `RESULT MOCK-UP` (when output shape matters, like tables, plots, or demos): 10–20 lines with placeholders showing how working, not working, and unclear results read.
    - `COULD LOOK DONE WITHOUT BEING DONE`: the subtle failure or proxy hack to reject.
 3. **Grill with `ask_question` (1–2 rounds, at most 4 questions)**: Ask only consequential questions that change the **outcome, judging bar, scope, or spend/compute**, each with a `(Recommended)` default. If relevant user skills clearly fit, include a multi-select question for which skills to apply at which stage. Settle routine implementation choices yourself; never ask how to loop or when to stop.
-4. **Direct edits win**: If the user quotes wording or edits `goals.md` directly, keep their exact text verbatim and build on it.
-5. **Write & start**: Save `goals.md`, mark agent-drafted optional sections with `## Slop:` (for example `## Slop: Notes`), mark the active item `[/]` (or write a `Now:` line for open-ended exploration), and start working.
+4. **Direct edits win**: If the user quotes wording or edits the goal file directly, keep their exact text verbatim and build on it.
+5. **Write & start**: Take the last 6 characters of your `Conversation ID` (from `<user_information>`), pick the next version (`v1`, or `v2`/`v3` if earlier versions already exist in `.agents/goals/`), save `.agents/goals/<last6>-v<N>.md`, mark agent-drafted optional sections with `## Slop:` (for example `## Slop: Notes`), mark the active item `[/]` (or write a `Now:` line for open-ended exploration), and start working.
 
 ## Format
 
@@ -61,9 +61,8 @@ Checkboxes: `[ ]` open · `[/]` active · `[x]` verified done · `[!]` blocked �
 
 These are plain-English requests to the agent, not rigid CLI flags — the user can simply say "replan", "pause the goal", "close/archive goals.md", or prefix `/agy-tasks:goals ...`:
 
-- **Replan** (*"replan"* / `/agy-tasks:goals replan`): Run one quick `ask_question` round if needed, draft proposed `# Goal` / `## Result mock-up` / level-1 changes under `## Slop: Proposed replan` (since `PreToolUse` locks user-owned sections against agent edits), and ask the user to apply them directly in `goals.md` (or archive `goals.md` to start fresh).
-- **Pause / Resume** (*"pause goals"* / *"resume goals"*): Add or remove `<!-- paused -->` at the top of `goals.md`. While paused, `Stop` nudges and periodic reminders turn off, and the status bar shows `goals.md (paused)`.
-- **Close / Archive** (*"close this plan"* / *"archive goals.md"*): When all goals are finished (or the user cancels the plan), move `goals.md` to `.agents/archive/YYYY-MM-DD-goals.md` (or delete it if the user asks) so the bottom status bar clears while keeping history.
+- **Replan** (*"replan"* / `/agy-tasks:goals replan`): Run one quick `ask_question` round if needed, then write the updated plan to the next version `.agents/goals/<last6>-v<N+1>.md` (the plugin automatically switches to the highest `vN` while keeping `-v1.md` saved as history). For a manual root `goals.md`, draft proposals under `## Slop: Proposed replan` for the user to apply directly.
+- **Pause / Resume** (*"pause goals"* / *"resume goals"*): Add or remove `<!-- paused -->` at the top of the goal file. While paused, `Stop` nudges and periodic reminders turn off, and the status bar shows `(paused)`.
+- **Close** (*"close this plan"* / *"done with this goal"*): Add `<!-- closed -->` at the top of the goal file so the bottom status bar clears and hooks turn off while keeping the saved plan file on disk (starting a new goal later creates `-v<N+1>.md`).
 - **Verify a level-1 goal**: Before ticking a level-1 goal `[x]`, invoke the read-only `task-verifier` subagent to check `git diff` and cited files against `# Goal`, `## Result mock-up`, and `## Could look done without being done`. `PreToolUse` denies level-1 `[x]` edits until `task-verifier` returns `VERDICT: PASS`. Record evidence under `## Log`, and copy any `YOU SHOULD KNOW:` line verbatim.
-- **Audit / Sync** (*"audit goals.md"*): Compare open goals and sub-tasks against actual files and logs without silently rewriting user-owned sections.
-- **Prune** (*"prune completed goals"*): Since level-1 goals are locked against silent deletion, either archive the finished `goals.md` or let the user move old `[x]` / `[-]` items into `## Appendix`.
+- **Audit / Sync** (*"audit goals"*): Compare open goals and sub-tasks against actual files and logs without silently rewriting user-owned sections.
