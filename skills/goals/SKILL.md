@@ -57,11 +57,13 @@ Checkboxes: `[ ]` open · `[/]` active · `[x]` verified done · `[!]` blocked �
 
 `## Slop:` sections hold unapproved agent drafts and never outrank `# Goal`, `## Result mock-up`, or user messages; removing `Slop:` approves a section (and locks it under `PreToolUse`). Everything under `## Result mock-up`, `## Could look done without being done`, `## Slop:*`, `## Log`, or `## Appendix` stays hidden from the 5-line widget, while `Now:`, `Needs you:`, and `You should know:` surface cleanly in the bar.
 
-## Other actions
+## Other actions (plain English or `/agy-tasks:goals ...`)
 
-- **Replan (`/agy-tasks:goals replan`)**: Run one quick `ask_question` round if needed, propose updated `# Goal` / `## Result mock-up` / level-1 wording (user confirms via `PreToolUse`), and move superseded goals into `## Appendix`.
-- **Pause / Resume (`/agy-tasks:goals pause` | `resume`)**: Add or remove `<!-- paused -->` at the top of `goals.md`. While paused, `Stop` nudges and periodic reminders turn off, and the status bar shows `goals.md (paused)`.
-- **Close / Archive (`/agy-tasks:goals close`)**: When all goals are finished (or the user cancels the plan), move `goals.md` to `.agents/archive/YYYY-MM-DD-goals.md` (or delete it if the user asks) so the bottom status bar clears while keeping history.
+These are plain-English requests to the agent, not rigid CLI flags — the user can simply say "replan", "pause the goal", "close/archive goals.md", or prefix `/agy-tasks:goals ...`:
+
+- **Replan** (*"replan"* / `/agy-tasks:goals replan`): Run one quick `ask_question` round if needed, draft proposed `# Goal` / `## Result mock-up` / level-1 changes under `## Slop: Proposed replan` (since `PreToolUse` locks user-owned sections against agent edits), and ask the user to apply them directly in `goals.md` (or archive `goals.md` to start fresh).
+- **Pause / Resume** (*"pause goals"* / *"resume goals"*): Add or remove `<!-- paused -->` at the top of `goals.md`. While paused, `Stop` nudges and periodic reminders turn off, and the status bar shows `goals.md (paused)`.
+- **Close / Archive** (*"close this plan"* / *"archive goals.md"*): When all goals are finished (or the user cancels the plan), move `goals.md` to `.agents/archive/YYYY-MM-DD-goals.md` (or delete it if the user asks) so the bottom status bar clears while keeping history.
 - **Verify a level-1 goal**: Before ticking a level-1 goal `[x]`, invoke the read-only `task-verifier` subagent to check `git diff` and cited files against `# Goal`, `## Result mock-up`, and `## Could look done without being done`. `PreToolUse` denies level-1 `[x]` edits until `task-verifier` returns `VERDICT: PASS`. Record evidence under `## Log`, and copy any `YOU SHOULD KNOW:` line verbatim.
-- **Audit / Sync**: Compare open goals and sub-tasks against actual files and logs without silently rewriting user-owned sections.
-- **Prune**: Only when asked, move old `[x]` / `[-]` goals into `## Appendix`.
+- **Audit / Sync** (*"audit goals.md"*): Compare open goals and sub-tasks against actual files and logs without silently rewriting user-owned sections.
+- **Prune** (*"prune completed goals"*): Since level-1 goals are locked against silent deletion, either archive the finished `goals.md` or let the user move old `[x]` / `[-]` items into `## Appendix`.

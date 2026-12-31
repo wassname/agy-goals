@@ -97,14 +97,14 @@ class TestAgyTasks(unittest.TestCase):
             p = json.loads(run("hook", {"hookEventName": "PreInvocation", "invocationNum": 0, "initialNumSteps": 4, "cwd": td, "workspacePaths": [td], "conversationId": "c", "artifactDirectoryPath": str(art)}))
             self.assertIn("was edited", p["injectSteps"][0]["systemMessage"]["systemMessage"])
 
-            # PreToolUse: sub-task & Slop allowed; approved Result mock-up & # Goal ask; unverified duplicate [x] denied
+            # PreToolUse: sub-task & Slop allowed; approved Result mock-up, # Goal, and unverified duplicate [x] denied
             def ptu(tgt: str, rep: str) -> dict:
                 return json.loads(run("hook", {"hookEventName": "PreToolUse", "transcriptPath": str(tr), "toolCall": {"name": "edit_file", "args": {"Path": str(gm), "Target": tgt, "Replacement": rep}}}))
 
             self.assertEqual(ptu("  - [/] Sub A", "  - [x] Sub A")["decision"], "allow")
             self.assertEqual(ptu("Draft note.", "Updated slop note.")["decision"], "allow")
-            self.assertEqual(ptu("Table with baseline vs steered.", "Changed mockup.")["decision"], "ask")
-            self.assertEqual(ptu("User goal.", "Rewritten.")["decision"], "ask")
+            self.assertEqual(ptu("Table with baseline vs steered.", "Changed mockup.")["decision"], "deny")
+            self.assertEqual(ptu("User goal.", "Rewritten.")["decision"], "deny")
             self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "deny")
 
             # Real task-verifier PASS unlocks duplicate [x]; code edit re-locks it

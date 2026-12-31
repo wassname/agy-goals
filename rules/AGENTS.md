@@ -13,7 +13,7 @@ Structure (rendered live in the CLI status bar):
 Checkboxes: `[ ]` open · `[/]` active (1–2) · `[x]` verified done · `[!]` blocked · `[-]` skipped.
 
 Rules (enforced by `PreToolUse`):
-- `# Goal`, approved `## Result mock-up` (without `Slop:`), and level-1 wording outrank agent summaries; editing them prompts the user. Freely update indented sub-tasks, checkboxes, `## Slop:` sections, `## Log`, `Now:`, and `Needs you:` lines.
+- `# Goal`, approved `## Result mock-up` (without `Slop:`), and level-1 wording are user-owned and locked by `PreToolUse` (put proposed revisions under `## Slop:` or ask the user to edit `goals.md`). Freely update indented sub-tasks, checkboxes, `## Slop:` sections, `## Log`, `Now:`, and `Needs you:` lines.
 - Marking a level-1 goal `[x]` is blocked until the read-only `task-verifier` subagent inspects `git diff` and cited files and returns `VERDICT: PASS`. If `task-verifier` includes a `YOU SHOULD KNOW:` line, copy it verbatim into `## Log` as `You should know: ...`.
 - Keep moving instead of stalling on routine choices: record `Needs you: ... (default: ...)` and act on your default. Never silently delete unchecked items.
 - Do not create a `goals.md` unprompted for quick 1–2 step requests.

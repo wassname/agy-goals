@@ -411,7 +411,14 @@ def pre_tool_use(payload: dict) -> dict:
             + (["edits approved `## Result mock-up`"] if mockup_changed else [])
             + ([f"rewrites/removes level-1 goal(s): {'; '.join(altered[:2])}"] if altered else [])
         )
-        return {"decision": "ask", "reason": f"This edit to `{path.name}` {' and '.join(parts)}. Confirm to allow."}
+        return {
+            "decision": "deny",
+            "reason": (
+                f"Cannot modify user-owned section(s) in `{path.name}` ({' and '.join(parts)}). "
+                "Write proposed revisions under a `## Slop:` heading (e.g. `## Slop: Proposed replan`) "
+                "or ask the user to edit `goals.md` directly."
+            ),
+        }
     return {"decision": "allow"}
 
 
