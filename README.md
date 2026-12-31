@@ -14,13 +14,13 @@ Given a `goals.md` at your repository root:
 # Goal
 Find metastable steering states at layer 16 that stay coherent longer than baseline.
 
-- [x] Eval harness runs cleanly with no bugs found in spot-checks
+1. [x] Eval harness runs cleanly with no bugs found in spot-checks
   - [x] Fix prompt template
-- [/] Metastable states separate cleanly and make sense to a reader
+2. [/] Metastable states separate cleanly and make sense to a reader
   - [x] Load dataset & verify baseline
   - [/] Sweep layer 16 steering alpha
   - [ ] Compare against null baseline
-- [ ] Side-by-side demo shows longer coherence than baseline, logged in RESEARCH_JOURNAL.md
+3. [ ] Side-by-side demo shows longer coherence than baseline, logged in RESEARCH_JOURNAL.md
   - [ ] Generate side-by-side transcripts
   - [ ] Log numbers to journal
 
@@ -84,8 +84,8 @@ Everything after setup works in plain English with the agent (no rigid subcomman
 
 The plugin walks up from the current directory to the `.git` root looking for `goals.md`, `goal.md`, `task.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`, or `.agents/task.md`.
 
-- The top `# Goal` first paragraph holds your short end-state summary shown in the bar (longer paragraphs below it stay in the file for the agent and verifier).
-- First-level checkboxes (`- [ ]` or `1. [ ]`) hold observable user end-states (what "done" looks like, such as "eval harness passes spot-checks with no bugs found", rather than activities like "set up eval harness").
+- The top `# Goal` first paragraph holds one short end-state sentence (~80 chars) shown in the bar; longer context/constraints belong in a second paragraph below it (read by the agent and verifier, hidden from the widget).
+- First-level numbered checkboxes (`1. [ ]`, or `- [ ]`) hold observable user end-states (what "done" looks like, such as "eval harness passes spot-checks with no bugs found", rather than activities like "set up eval harness").
 - Indented checkboxes (`  - [ ]`) hold concrete agent tasks to reach each outcome.
 - Optional `## Result mock-up`, `## Could look done without being done`, `## Notes`, `## Log`, and `## Appendix` sections stay hidden from the 5-line widget while remaining visible to the agent and `task-verifier` (`Needs you:` and `You should know:` callouts surface in the bar).
 

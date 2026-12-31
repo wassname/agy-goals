@@ -59,6 +59,19 @@ class TestAgyTasks(unittest.TestCase):
             self.assertIn("(paused)", p_plain)
             self.assertIn("→ Now: sweeping layer 16", p_plain)
 
+            # Multiple active goals: show Goal 1 + 1 subtask, Goal 2, and exact +2 more (4 open total)
+            p.write_text(
+                "# Goal\nFour goals.\n\n"
+                "1. [/] G1\n  - [/] S1a\n  - [/] S1b\n"
+                "2. [/] G2\n  - [/] S2a\n"
+                "3. [/] G3\n4. [ ] G4\n",
+                encoding="utf-8",
+            )
+            m_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))
+            for want in ("1. G1", "S1a", "2. G2", "+2 more"):
+                self.assertIn(want, m_plain)
+            self.assertNotIn("S1b", m_plain)
+
             # Numbered checklist, unparseable file, and -[] typo
             p.write_text("1. [x] First\n2. [/] Second goal\n  - [ ] Sub\n", encoding="utf-8")
             num_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))
@@ -117,6 +130,10 @@ class TestAgyTasks(unittest.TestCase):
             with tr.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"type": "PLANNER_RESPONSE", "source": "MODEL", "tool_calls": [{"name": "edit_file", "args": {"Path": '"/tmp/x.py"'}}]}) + "\n")
             self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "deny")
+
+            # PostToolUse records stepIdx so creating goals.md mid-session doesn't immediately trigger a stale reminder
+            self.assertEqual(json.loads(run("hook", {"hookEventName": "PostToolUse", "conversationId": "c2", "stepIdx": 75, "artifactDirectoryPath": str(art), "toolCall": {"name": "write_file", "args": {"Path": str(gm)}}})), {})
+            self.assertEqual(json.loads(run("hook", {"hookEventName": "PreInvocation", "invocationNum": 0, "initialNumSteps": 82, "cwd": td, "workspacePaths": [td], "conversationId": "c2", "artifactDirectoryPath": str(art)})), {})
 
             # Stop nudges once, never loops, and stays silent when <!-- paused --> is set
             base = {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL", "fullyIdle": True, "cwd": td, "workspacePaths": [td]}

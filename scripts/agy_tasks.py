@@ -241,11 +241,12 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
         hdr += f"  {DIM}│{RESET} {trunc(stmt, safe_w - prefix_len - 5)}"
 
     budget = max(0, MAX_TOTAL_LINES - 1 - len(callouts))
-    body: list[str] = []
+    sub_cap = 1 if len(active) >= 2 else MAX_SUBTASKS
+    body_items: list[tuple[bool, str]] = []
     printed_sub = False
     ordered = active + pending
     for idx, g in enumerate(ordered):
-        if len(body) >= budget:
+        if len(body_items) >= budget:
             break
         subs = g["tasks"]
         gg, gc = GLYPHS[g["status"]]
@@ -257,25 +258,28 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
             sub_len = 3 + min(len(subs), 10) + sub_ov + len(f"{sd}/{len(subs)}")
         num_prefix = f"{g['num']}. "
         gt = trunc(LEAD_NUM_RE.sub("", g["title"]), max(12, safe_w - 4 - len(num_prefix) - sub_len))
-        body.append(f"  {gc}{gg}{RESET} {DIM}{num_prefix}{RESET}{BOLD + gt + RESET if g in active else gt}{sub_str}")
+        body_items.append((True, f"  {gc}{gg}{RESET} {DIM}{num_prefix}{RESET}{BOLD + gt + RESET if g in active else gt}{sub_str}"))
 
         if subs and (g in active or (not active and idx == 0)):
             open_subs = [t for t in subs if is_active(t["status"])] + [t for t in subs if t["status"] == "pending"]
             reserve = 1 if (len(ordered) - idx - 1 > 0 and budget >= 3) else 0
-            for t in open_subs[: min(MAX_SUBTASKS, max(0, budget - len(body) - reserve))]:
+            for t in open_subs[: min(sub_cap, max(0, budget - len(body_items) - reserve))]:
                 tg, tc = GLYPHS[t["status"]]
                 style = BOLD if t["status"] == "in_progress" else DIM
-                body.append(f"    {tc}{tg}{RESET} {style}{trunc(t['title'], max(12, safe_w - 6))}{RESET}")
+                body_items.append((False, f"    {tc}{tg}{RESET} {style}{trunc(t['title'], max(12, safe_w - 6))}{RESET}"))
                 printed_sub = True
 
-    hidden = len(ordered) - sum(1 for ln in body if ln.startswith("  ") and not ln.startswith("    "))
+    hidden = len(ordered) - sum(1 for is_g, _ in body_items if is_g)
     if hidden > 0 and budget >= 3:
-        more = f"  {DIM}+{hidden} more{RESET}"
-        body.append(more) if len(body) < budget else body.__setitem__(-1, more)
-    elif now_line and not printed_sub and len(body) < budget:
-        body.append(now_line)
+        if len(body_items) >= budget:
+            popped_is_g, _ = body_items.pop()
+            if popped_is_g:
+                hidden += 1
+        body_items.append((False, f"  {DIM}+{hidden} more{RESET}"))
+    elif now_line and not printed_sub and len(body_items) < budget:
+        body_items.append((False, now_line))
 
-    return ([hdr] + body + callouts)[:MAX_TOTAL_LINES]
+    return ([hdr] + [ln for _, ln in body_items] + callouts)[:MAX_TOTAL_LINES]
 
 
 def cmd_statusline() -> int:
@@ -471,7 +475,8 @@ def cmd_hook() -> int:
             try:
                 st = json.loads(sf.read_text(encoding="utf-8")) if sf.is_file() else {}
                 prev = st.get(cid) or {}
-                st[cid] = {"mtime_ns": Path(raw_p).stat().st_mtime_ns, "step_idx": int(prev.get("step_idx", 0))}
+                step_idx = int(payload.get("stepIdx") or prev.get("step_idx") or 0)
+                st[cid] = {"mtime_ns": Path(raw_p).stat().st_mtime_ns, "step_idx": step_idx}
                 sf.parent.mkdir(parents=True, exist_ok=True)
                 sf.write_text(json.dumps(st), encoding="utf-8")
             except Exception:

@@ -13,7 +13,7 @@ Skip straight to writing if the user already gave concrete outcomes or asks to s
 
 1. **Read-only orient**: Inspect relevant repo files first so your draft and questions are grounded. Do not edit project files yet.
 2. **Propose outcomes, not activities**: Present a short draft in chat:
-   - `GOAL`: one plain paragraph in the user's words stating what they want and how they will judge it (only the first paragraph under `# Goal` appears in the 5-line widget; extra detail can live in a second paragraph below it).
+   - `GOAL`: one short plain sentence (~80 chars) in the user's words as the first paragraph under `# Goal` so it fits cleanly in the 1-line status-bar header; put longer constraints, judging details, or budget limits in a second paragraph below it.
    - `LEVEL-1 END-STATES`: 1–4 numbered observable outcomes (what is true when done, not tasks to run).
    - `RESULT MOCK-UP` (when output shape matters, like tables, plots, or demos): 10–20 lines with placeholders showing how working, not working, and unclear results read.
    - `COULD LOOK DONE WITHOUT BEING DONE`: the subtle failure or proxy hack to reject.
@@ -29,13 +29,13 @@ Find metastable steering states at layer 16 that stay coherent longer than basel
 
 Extra context or constraints can live in a second paragraph here (read by the agent and verifier, hidden from the 5-line widget).
 
-- [x] Eval harness runs cleanly with no bugs found in spot-checks
+1. [x] Eval harness runs cleanly with no bugs found in spot-checks
   - [x] Fix prompt template
-- [/] Metastable states separate cleanly and make sense to a reader
+2. [/] Metastable states separate cleanly and make sense to a reader
   - [x] Load dataset & verify baseline
   - [/] Sweep layer 16 steering alpha
   - [ ] Compare against null baseline
-- [ ] Side-by-side demo shows longer coherence than baseline, logged with raw outputs
+3. [ ] Side-by-side demo shows longer coherence than baseline, logged with raw outputs
 
 ## Result mock-up
 (Optional: sketch of the finished table, plot, or output; approved by user, hidden from widget.)
