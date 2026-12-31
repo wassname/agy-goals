@@ -1,20 +1,25 @@
 ---
 name: goals
-description: Plan (with a short ask_question grilling round), create, replan, audit, verify, or prune a root goals.md or task.md file rendered live in the Antigravity CLI status bar.
+description: Plan (with ask_question grilling, GOAL + RESULT MOCK-UP), create, replan, pause/resume, audit, verify, or prune a root goals.md or task.md file rendered live in the Antigravity CLI status bar.
 ---
 
 # Goals & Tasks (`goals.md` / `task.md`, `/agy-tasks:goals`)
 
 Manage a plain-markdown `goals.md` (also recognizes `goal.md`, `task.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`) rendered live below the prompt and enforced by `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, and `Stop` hooks.
 
-## Planning flow (default on `/agy-tasks:goals <idea>`)
+## Planning flow (`/agy-tasks:goals <idea>`)
 
-Skip straight to writing if the user already gave concrete outcomes or asks to skip questions (e.g., "just make it" / "make dummy"). Otherwise:
+Skip straight to writing if the user already gave concrete outcomes or asks to skip questions (for example "just make it" or "make dummy"). Otherwise:
 
-1. **Read-only orient**: Briefly inspect relevant files so your draft and questions are grounded. Do not edit project files yet.
-2. **Draft outcomes, not activities**: Propose a short `# Goal` paragraph in the user's words (only the first paragraph appears in the bottom widget; longer detail can sit below it) plus 1–4 level-1 **observable end-states** (what is true when done, not tasks to run). Add optional `## Result mock-up` (when output shape matters, like tables/plots/demos) and `## Could look done without being done` (the subtle failure or proxy hack to reject) below the checklist.
-3. **Grill with `ask_question` (1 round, at most 3–4 questions)**: Ask only consequential questions that change the **outcome, judging bar, scope, or spend/compute** — each with a `(Recommended)` default. Settle routine implementation choices yourself; never ask how to loop or when to stop.
-4. **Write & start**: Write `goals.md` keeping the user's wording verbatim, mark the active item `[/]`, and start working.
+1. **Read-only orient**: Inspect relevant repo files first so your draft and questions are grounded. Do not edit project files yet.
+2. **Propose outcomes, not activities**: Present a short draft in chat:
+   - `GOAL`: one plain paragraph in the user's words stating what they want and how they will judge it (only the first paragraph under `# Goal` appears in the 5-line widget; extra detail can live in a second paragraph below it).
+   - `LEVEL-1 END-STATES`: 1–4 numbered observable outcomes (what is true when done, not tasks to run).
+   - `RESULT MOCK-UP` (when output shape matters, like tables, plots, or demos): 10–20 lines with placeholders showing how working, not working, and unclear results read.
+   - `COULD LOOK DONE WITHOUT BEING DONE`: the subtle failure or proxy hack to reject.
+3. **Grill with `ask_question` (1–2 rounds, at most 4 questions)**: Ask only consequential questions that change the **outcome, judging bar, scope, or spend/compute**, each with a `(Recommended)` default. If relevant user skills clearly fit, include a multi-select question for which skills to apply at which stage. Settle routine implementation choices yourself; never ask how to loop or when to stop.
+4. **Direct edits win**: If the user quotes wording or edits `goals.md` directly, keep their exact text verbatim and build on it.
+5. **Write & start**: Save `goals.md`, mark agent-drafted optional sections with `## Slop:` (for example `## Slop: Notes`), mark the active item `[/]` (or write a `Now:` line for open-ended exploration), and start working.
 
 ## Format
 
@@ -22,38 +27,40 @@ Skip straight to writing if the user already gave concrete outcomes or asks to s
 # Goal
 Find metastable steering states at layer 16 that stay coherent longer than baseline.
 
-Additional context or constraints can live in a second paragraph here (read by the agent and verifier, hidden from the 5-line widget).
+Extra context or constraints can live in a second paragraph here (read by the agent and verifier, hidden from the 5-line widget).
 
 - [x] Eval harness runs cleanly with no bugs found in spot-checks
   - [x] Fix prompt template
-  - [x] Verify null baseline
 - [/] Metastable states separate cleanly and make sense to a reader
   - [x] Load dataset & verify baseline
   - [/] Sweep layer 16 steering alpha
   - [ ] Compare against null baseline
 - [ ] Side-by-side demo shows longer coherence than baseline, logged with raw outputs
-  - [ ] Generate side-by-side transcripts
-  - [ ] Log numbers to RESEARCH_JOURNAL.md
 
 ## Result mock-up
-(Optional: sketch of the finished table, plot, or output; hidden from the status bar.)
+(Optional: sketch of the finished table, plot, or output; approved by user, hidden from widget.)
 
 ## Could look done without being done
 - High coherence score caused by repetitive text instead of genuine steering.
 
+## Slop: Notes
+- skills: ml-debug (audit runs), tufte-viz (final figure)
+
 ## Log
 - 2026-12-31: Baseline verified in `outputs/baseline.json` (coherence 0.41).
+- Now: sweeping layer 16 alpha grid (0.5..2.0)
 - You should know: (from task-verifier) baseline used greedy decoding while sweep used temp 0.7.
 - Needs you: include layer 20 too? (default: finish layer 16 first)
 ```
 
 Checkboxes: `[ ]` open · `[/]` active · `[x]` verified done · `[!]` blocked · `[-]` skipped.
 
-Everything under `## Result mock-up`, `## Could look done without being done`, `## Notes`, `## Log`, or `## Appendix` is hidden from the 5-line status bar while remaining visible to the agent and `task-verifier`.
+`## Slop:` sections hold unapproved agent drafts and never outrank `# Goal`, `## Result mock-up`, or user messages; removing `Slop:` approves a section (and locks it under `PreToolUse`). Everything under `## Result mock-up`, `## Could look done without being done`, `## Slop:*`, `## Log`, or `## Appendix` stays hidden from the 5-line widget, while `Now:`, `Needs you:`, and `You should know:` surface cleanly in the bar.
 
 ## Other actions
 
-- **Replan (`/agy-tasks:goals replan`)**: Run one quick `ask_question` round if the new direction is ambiguous, propose updated `# Goal` / level-1 wording (user confirms via the `PreToolUse` prompt), and move superseded goals into `## Appendix`.
+- **Replan (`/agy-tasks:goals replan`)**: Run one quick `ask_question` round if needed, propose updated `# Goal` / `## Result mock-up` / level-1 wording (user confirms via `PreToolUse`), and move superseded goals into `## Appendix`.
+- **Pause / Resume (`/agy-tasks:goals pause` | `resume`)**: Add or remove `<!-- paused -->` at the top of `goals.md`. While paused, `Stop` nudges and periodic reminders turn off, and the status bar shows `goals.md (paused)`.
 - **Verify a level-1 goal**: Before ticking a level-1 goal `[x]`, invoke the read-only `task-verifier` subagent to check `git diff` and cited files against `# Goal`, `## Result mock-up`, and `## Could look done without being done`. `PreToolUse` denies level-1 `[x]` edits until `task-verifier` returns `VERDICT: PASS`. Record evidence under `## Log`, and copy any `YOU SHOULD KNOW:` line verbatim.
-- **Audit / Sync**: Compare open goals and sub-tasks against actual files and logs without silently rewriting user-owned goals.
+- **Audit / Sync**: Compare open goals and sub-tasks against actual files and logs without silently rewriting user-owned sections.
 - **Prune**: Only when asked, move old `[x]` / `[-]` goals into `## Appendix`.

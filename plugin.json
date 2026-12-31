@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agy-tasks",
   "displayName": "AGY Tasks",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Plain-markdown goal and task tracking (goals.md / task.md) with a clickable CLI statusLine widget, lifecycle hooks, and a read-only goal verifier subagent.",
   "license": "MIT",
   "author": {

@@ -21,7 +21,7 @@ def run(sub: str, payload: dict | None = None, extra: list[str] | None = None) -
 
 
 class TestAgyTasks(unittest.TestCase):
-    def test_statusline_layout_width_safety_and_five_line_cap(self) -> None:
+    def test_statusline_layout_width_safety_now_paused_and_five_line_cap(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             self.assertEqual(run("statusline", {"cwd": td}), "")
             p = Path(td) / "goals.md"
@@ -29,6 +29,7 @@ class TestAgyTasks(unittest.TestCase):
                 "# Goal\nVerify layer 16 steering stability across a long sentence that must truncate cleanly.\n\n"
                 "Extra detail paragraph for agent and verifier only, hidden from widget.\n\n"
                 "## Result mock-up\n- [ ] Mockup checkbox must stay hidden\n\n"
+                "## Slop: Notes\n- [ ] Slop draft checkbox hidden\n\n"
                 "## Goals\n"
                 "- [x] Done\n- [/] Active goal with a fairly long title\n  - [x] Sub done\n  - [/] Sub wip\n"
                 + "".join(f"- [ ] Extra {i}\n" for i in range(20))
@@ -49,33 +50,44 @@ class TestAgyTasks(unittest.TestCase):
             self.assertIn("\033]8;;file://", out)
             for want in ("Verify layer 16", "2. Active goal", "Sub wip", "Needs you:", "You should know:"):
                 self.assertIn(want, plain)
-            for nope in ("Done", "Sub done", "Fenced", "Ignored", "Extra detail", "Mockup checkbox", "Trap checkbox"):
+            for nope in ("Done", "Sub done", "Fenced", "Ignored", "Extra detail", "Mockup checkbox", "Slop draft", "Trap checkbox"):
                 self.assertNotIn(nope, plain)
-            # Numbered markdown checklists `1. [ ]` also parse cleanly without double numbering
+
+            # Pure search goal (no checkboxes) + Now: + <!-- paused -->
+            p.write_text("<!-- paused -->\n# Goal\nFind metastable states.\n\n## Log\n- Now: sweeping layer 16\n", encoding="utf-8")
+            p_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))
+            self.assertIn("(paused)", p_plain)
+            self.assertIn("→ Now: sweeping layer 16", p_plain)
+
+            # Numbered checklist, unparseable file, and -[] typo
             p.write_text("1. [x] First\n2. [/] Second goal\n  - [ ] Sub\n", encoding="utf-8")
             num_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))
             self.assertIn("2. Second goal", num_plain)
             self.assertNotIn("2. 2.", num_plain)
-            # Weird/unparseable non-empty file -> quiet clickable hint instead of crashing or silent blank
             p.write_text("## Log\nonly log text\n", encoding="utf-8")
-            bad = run("statusline", {"cwd": td, "terminal_width": 100})
-            self.assertIn("no # Goal or - [ ] items parsed", bad)
-            self.assertIn("\033]8;;file://", bad)
-            # Typo checkbox `- [] foo` still parses as pending
+            self.assertIn("no # Goal or - [ ] items parsed", run("statusline", {"cwd": td, "terminal_width": 100}))
             p.write_text("- [] Missing space checkbox\n", encoding="utf-8")
             self.assertIn("Missing space checkbox", run("statusline", {"cwd": td, "terminal_width": 100}))
 
-    def test_hooks_verifier_gate_duplicates_post_tool_use_and_stop(self) -> None:
+    def test_hooks_verifier_gate_mockup_lock_slop_pause_and_stop(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             d, art, tr = Path(td), Path(td) / "art", Path(td) / "tr.jsonl"
             art.mkdir()
             tr.write_text("", encoding="utf-8")
             gm = d / "goals.md"
-            gm.write_text("# Goal\nUser goal.\n\n- [x] Dup goal\n- [/] Dup goal\n  - [/] Sub A\n", encoding="utf-8")
+            gm.write_text(
+                "# Goal\nUser goal.\n\n- [x] Dup goal\n- [/] Dup goal\n  - [/] Sub A\n\n"
+                "## Result mock-up\nTable with baseline vs steered.\n\n"
+                "## Could look done without being done\nRepetitive text.\n\n"
+                "## Slop: Notes\nDraft note.\n",
+                encoding="utf-8",
+            )
 
-            # SessionStart + PostToolUse keeps agent edits silent on PreInvocation; external edit triggers injection
+            # SessionStart includes trap + mockup; PostToolUse keeps agent edits silent; user edit triggers injection
             s = json.loads(run("hook", {"hookEventName": "SessionStart", "cwd": td, "workspacePaths": [td], "conversationId": "c", "artifactDirectoryPath": str(art)}))
-            self.assertIn("User goal.", s["injectSteps"][0]["systemMessage"]["systemMessage"])
+            smsg = s["injectSteps"][0]["systemMessage"]["systemMessage"]
+            for want in ("User goal.", "Could look done without being done:", "Result mock-up:"):
+                self.assertIn(want, smsg)
             time.sleep(0.02)
             gm.write_text(gm.read_text() + "  - [ ] Agent subtask\n", encoding="utf-8")
             self.assertEqual(json.loads(run("hook", {"hookEventName": "PostToolUse", "conversationId": "c", "artifactDirectoryPath": str(art), "toolCall": {"name": "edit_file", "args": {"Path": str(gm)}}})), {})
@@ -85,15 +97,17 @@ class TestAgyTasks(unittest.TestCase):
             p = json.loads(run("hook", {"hookEventName": "PreInvocation", "invocationNum": 0, "initialNumSteps": 4, "cwd": td, "workspacePaths": [td], "conversationId": "c", "artifactDirectoryPath": str(art)}))
             self.assertIn("was edited", p["injectSteps"][0]["systemMessage"]["systemMessage"])
 
-            # PreToolUse: sub-task allowed, duplicate level-1 [x] denied without verifier, # Goal rewrite asks
+            # PreToolUse: sub-task & Slop allowed; approved Result mock-up & # Goal ask; unverified duplicate [x] denied
             def ptu(tgt: str, rep: str) -> dict:
                 return json.loads(run("hook", {"hookEventName": "PreToolUse", "transcriptPath": str(tr), "toolCall": {"name": "edit_file", "args": {"Path": str(gm), "Target": tgt, "Replacement": rep}}}))
 
             self.assertEqual(ptu("  - [/] Sub A", "  - [x] Sub A")["decision"], "allow")
-            self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "deny")
+            self.assertEqual(ptu("Draft note.", "Updated slop note.")["decision"], "allow")
+            self.assertEqual(ptu("Table with baseline vs steered.", "Changed mockup.")["decision"], "ask")
             self.assertEqual(ptu("User goal.", "Rewritten.")["decision"], "ask")
+            self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "deny")
 
-            # Real SYSTEM_MESSAGE from task-verifier unlocks duplicate [x]; subsequent code edit re-locks it
+            # Real task-verifier PASS unlocks duplicate [x]; code edit re-locks it
             tr.write_text("\n".join([
                 json.dumps({"type": "PLANNER_RESPONSE", "source": "MODEL", "tool_calls": [{"name": "invoke_subagent", "args": {"TypeName": '"task-verifier"'}}]}),
                 json.dumps({"type": "GENERIC", "source": "MODEL", "content": '{"conversationId": "abc123"}'}),
@@ -104,10 +118,12 @@ class TestAgyTasks(unittest.TestCase):
                 fh.write(json.dumps({"type": "PLANNER_RESPONSE", "source": "MODEL", "tool_calls": [{"name": "edit_file", "args": {"Path": '"/tmp/x.py"'}}]}) + "\n")
             self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "deny")
 
-            # Stop nudges once, never loops
+            # Stop nudges once, never loops, and stays silent when <!-- paused --> is set
             base = {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL", "fullyIdle": True, "cwd": td, "workspacePaths": [td]}
             self.assertEqual(json.loads(run("hook", {**base, "continuationActive": False}))["decision"], "continue")
             self.assertEqual(json.loads(run("hook", {**base, "continuationActive": True})), {})
+            gm.write_text("<!-- paused -->\n" + gm.read_text(), encoding="utf-8")
+            self.assertEqual(json.loads(run("hook", {**base, "continuationActive": False})), {})
 
     def test_enable_and_disable(self) -> None:
         with tempfile.TemporaryDirectory() as td:

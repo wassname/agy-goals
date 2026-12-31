@@ -3,7 +3,7 @@
 
 Subcommands:
   statusline   Render <=5-line clickable monochrome widget for goals.md / task.md
-  hook         Handle SessionStart, PreInvocation, PreToolUse, and Stop hooks
+  hook         Handle SessionStart, PreInvocation, PreToolUse, PostToolUse, and Stop hooks
   enable       Wire statusLine into ~/.gemini/antigravity-cli/settings.json (--disable to revert)
 """
 
@@ -24,13 +24,19 @@ TASK_CANDIDATES = (
 )
 TASK_BASENAMES = {"goals.md", "goal.md", "task.md", "tasks.md", "TASKS.md"}
 GENERIC_H = {"task", "tasks", "goal", "goals", "todo", "todos"}
-APPENDIX_H = {"log", "appendix", "notes", "evidence", "changelog", "history", "result mock-up", "result mockup", "judging", "could look done without being done"}
+APPENDIX_H = {
+    "log", "appendix", "notes", "evidence", "changelog", "history",
+    "result mock-up", "result mockup", "judging", "concepts", "jargon", "resume here",
+}
 
 CHECKBOX_RE = re.compile(r"^([ \t]*)(?:[-*]|\d+[.)])\s+\[([ xX/~*>!\?-]?)\]\s+(.+?)\s*$")
 LEAD_NUM_RE = re.compile(r"^(?:#?\d+[.):]?)\s+")
+SLOP_RE = re.compile(r"^slop\s*:\s*", re.I)
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+PAUSED_RE = re.compile(r"<!--\s*paused\s*-->", re.I)
 NEEDS_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?needs\s+you(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
 YSK_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?you\s+should\s+know(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
+NOW_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?now(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
 VERDICT_PASS_RE = re.compile(r"(?:^|\n|content=)\s*(?:\*\*)?VERDICT\s*:\s*PASS(?:\*\*)?\b", re.I)
 CONV_ID_RE = re.compile(r'"conversationId"\s*:\s*"([a-f0-9-]+)"', re.I)
 SENDER_RE = re.compile(r"sender=([a-f0-9-]+)", re.I)
@@ -75,9 +81,17 @@ def find_task_file(cwd: Path, stop: Path | None = None) -> Path | None:
 
 
 def parse_text(text: str) -> dict:
-    doc: dict = {"goal_statement": "", "goals": [], "flat": [], "needs_you": "", "you_should_know": ""}
+    doc: dict = {
+        "goal_statement": "", "goals": [], "flat": [],
+        "needs_you": "", "you_should_know": "", "now": "",
+        "paused": bool(PAUSED_RE.search(text)),
+        "result_mockup": "", "result_mockup_approved": False, "trap": "",
+    }
     in_fence = in_fm = in_app = preamble_done = False
+    cur_sec = ""
     heading, preamble, raw = "", [], []
+    mockup_lines: list[str] = []
+    trap_lines: list[str] = []
 
     for idx, line in enumerate(text.splitlines(), 1):
         s = line.strip()
@@ -89,8 +103,12 @@ def parse_text(text: str) -> dict:
             continue
         if FENCE_RE.match(line):
             in_fence = not in_fence
+            if cur_sec == "mockup":
+                mockup_lines.append(line)
             continue
         if in_fence:
+            if cur_sec == "mockup":
+                mockup_lines.append(line)
             continue
         if m := NEEDS_RE.match(line):
             doc["needs_you"] = strip_md(m.group(1))
@@ -98,19 +116,41 @@ def parse_text(text: str) -> dict:
         if m := YSK_RE.match(line):
             doc["you_should_know"] = strip_md(m.group(1))
             continue
+        if m := NOW_RE.match(line):
+            doc["now"] = strip_md(m.group(1))
+            continue
         if s.startswith("#"):
-            h = strip_md(s.lstrip("#").strip())
-            hl = h.lower()
-            if hl in APPENDIX_H or hl.startswith("could look done"):
+            raw_h = strip_md(s.lstrip("#").strip())
+            is_slop = bool(SLOP_RE.match(raw_h))
+            bare_h = SLOP_RE.sub("", raw_h).lower()
+            cur_sec = ""
+            if bare_h in ("result mock-up", "result mockup"):
+                in_app, cur_sec = True, "mockup"
+                doc["result_mockup_approved"] = not is_slop
+                if preamble:
+                    preamble_done = True
+            elif bare_h.startswith("could look done") or bare_h == "judging":
+                in_app, cur_sec = True, "trap"
+                if preamble:
+                    preamble_done = True
+            elif bare_h in APPENDIX_H or is_slop:
                 in_app = True
                 if preamble:
                     preamble_done = True
-            elif hl in GENERIC_H:
+            elif bare_h in GENERIC_H:
                 in_app = False
                 if preamble:
                     preamble_done = True
             elif not in_app and not raw and not heading:
-                heading = h
+                heading = raw_h
+            continue
+
+        if cur_sec == "mockup":
+            mockup_lines.append(line)
+            continue
+        if cur_sec == "trap":
+            if s:
+                trap_lines.append(s)
             continue
         if in_app:
             continue
@@ -125,6 +165,8 @@ def parse_text(text: str) -> dict:
                     preamble.append(cleaned)
 
     doc["goal_statement"] = " ".join(preamble[:2]) if preamble else heading
+    doc["result_mockup"] = "\n".join(mockup_lines).strip()
+    doc["trap"] = "\n".join(trap_lines).strip()
     if raw:
         base = min(ind for ind, _ in raw)
         for ind, item in raw:
@@ -168,31 +210,39 @@ def is_active(status: str) -> bool:
 
 
 def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str]:
-    goals, stmt, needs, ysk = doc["goals"], doc["goal_statement"], doc["needs_you"], doc["you_should_know"]
+    goals, stmt = doc["goals"], doc["goal_statement"]
+    needs, ysk, now_txt, paused = doc["needs_you"], doc["you_should_know"], doc["now"], doc["paused"]
     safe_w = max(24, width - 4)
-    title = osc8(path, f"{BOLD}{label}{RESET}")
-    if not (goals or stmt or needs or ysk):
+    title = osc8(path, f"{BOLD}{label}{RESET}") + (f" {DIM}(paused){RESET}" if paused else "")
+    label_len = len(label) + (9 if paused else 0)
+
+    if not (goals or stmt or needs or ysk or now_txt):
         if doc.get("nonempty"):
-            return [f"{title}  {DIM}│ {trunc('no # Goal or - [ ] items parsed (click to open)', max(12, safe_w - len(label) - 5))}{RESET}"]
+            return [f"{title}  {DIM}│ {trunc('no # Goal or - [ ] items parsed (click to open)', max(12, safe_w - label_len - 5))}{RESET}"]
         return []
+
     callouts = ([f"  {BOLD}? Needs you:{RESET} {trunc(needs, max(12, safe_w - 15))}"] if needs else []) + (
         [f"  {DIM}i You should know: {trunc(ysk, max(12, safe_w - 21))}{RESET}"] if ysk else []
     )
+    now_line = f"  {DIM}→ Now:{RESET} {trunc(now_txt, max(12, safe_w - 10))}" if now_txt else ""
+
     if not goals:
-        hdr = f"{title}  {DIM}│{RESET} {trunc(stmt, max(12, safe_w - len(label) - 5))}" if stmt else title
-        return ([hdr] + callouts)[:MAX_TOTAL_LINES]
+        hdr = f"{title}  {DIM}│{RESET} {trunc(stmt, max(12, safe_w - label_len - 5))}" if stmt else title
+        mid = [now_line] if now_line else []
+        return ([hdr] + mid + callouts)[:MAX_TOTAL_LINES]
 
     done = sum(1 for g in goals if g["status"] == "done")
     active = [g for g in goals if is_active(g["status"]) or (g["status"] == "pending" and any(is_active(t["status"]) for t in g["tasks"]))]
     pending = [g for g in goals if g["status"] == "pending" and g not in active]
     overflow_len = len(f"+{len(goals) - MAX_TICKS}") if len(goals) > MAX_TICKS else 0
-    prefix_len = len(label) + 4 + min(len(goals), MAX_TICKS) + overflow_len + len(f"{done}/{len(goals)}")
+    prefix_len = label_len + 4 + min(len(goals), MAX_TICKS) + overflow_len + len(f"{done}/{len(goals)}")
     hdr = f"{title}  {ticks(goals)}  {DIM}{done}/{len(goals)}{RESET}"
     if stmt and safe_w - prefix_len > 14:
         hdr += f"  {DIM}│{RESET} {trunc(stmt, safe_w - prefix_len - 5)}"
 
     budget = max(0, MAX_TOTAL_LINES - 1 - len(callouts))
     body: list[str] = []
+    printed_sub = False
     ordered = active + pending
     for idx, g in enumerate(ordered):
         if len(body) >= budget:
@@ -206,10 +256,8 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
             sub_str = f"  {ticks(subs, 10)} {DIM}{sd}/{len(subs)}{RESET}"
             sub_len = 3 + min(len(subs), 10) + sub_ov + len(f"{sd}/{len(subs)}")
         num_prefix = f"{g['num']}. "
-        clean_title = LEAD_NUM_RE.sub("", g["title"])
-        gt = trunc(clean_title, max(12, safe_w - 4 - len(num_prefix) - sub_len))
-        num_styled = f"{DIM}{num_prefix}{RESET}"
-        body.append(f"  {gc}{gg}{RESET} {num_styled}{BOLD + gt + RESET if g in active else gt}{sub_str}")
+        gt = trunc(LEAD_NUM_RE.sub("", g["title"]), max(12, safe_w - 4 - len(num_prefix) - sub_len))
+        body.append(f"  {gc}{gg}{RESET} {DIM}{num_prefix}{RESET}{BOLD + gt + RESET if g in active else gt}{sub_str}")
 
         if subs and (g in active or (not active and idx == 0)):
             open_subs = [t for t in subs if is_active(t["status"])] + [t for t in subs if t["status"] == "pending"]
@@ -218,11 +266,14 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
                 tg, tc = GLYPHS[t["status"]]
                 style = BOLD if t["status"] == "in_progress" else DIM
                 body.append(f"    {tc}{tg}{RESET} {style}{trunc(t['title'], max(12, safe_w - 6))}{RESET}")
+                printed_sub = True
 
     hidden = len(ordered) - sum(1 for ln in body if ln.startswith("  ") and not ln.startswith("    "))
     if hidden > 0 and budget >= 3:
         more = f"  {DIM}+{hidden} more{RESET}"
         body.append(more) if len(body) < budget else body.__setitem__(-1, more)
+    elif now_line and not printed_sub and len(body) < budget:
+        body.append(now_line)
 
     return ([hdr] + body + callouts)[:MAX_TOTAL_LINES]
 
@@ -351,24 +402,38 @@ def pre_tool_use(payload: dict) -> dict:
             return {"decision": "deny", "reason": f"Cannot mark level-1 goal [x] ({'; '.join(newly_done[:2])}): {why}. Invoke read-only `task-verifier` to check git diff and cited files and return `VERDICT: PASS` first."}
 
     stmt_changed = bool(b["goal_statement"]) and b["goal_statement"] != a["goal_statement"]
+    mockup_changed = bool(b["result_mockup"]) and b["result_mockup_approved"] and b["result_mockup"] != a["result_mockup"]
     b_all, a_all = Counter(g["title"] for g in b["goals"]), Counter(g["title"] for g in a["goals"])
     altered = [t for t, c in b_all.items() if a_all[t] < c]
-    if stmt_changed or altered:
-        parts = (["edits `# Goal`"] if stmt_changed else []) + ([f"rewrites/removes level-1 goal(s): {'; '.join(altered[:2])}"] if altered else [])
+    if stmt_changed or mockup_changed or altered:
+        parts = (
+            (["edits `# Goal`"] if stmt_changed else [])
+            + (["edits approved `## Result mock-up`"] if mockup_changed else [])
+            + ([f"rewrites/removes level-1 goal(s): {'; '.join(altered[:2])}"] if altered else [])
+        )
         return {"decision": "ask", "reason": f"This edit to `{path.name}` {' and '.join(parts)}. Confirm to allow."}
     return {"decision": "allow"}
 
 
-def summarize(rel: str, doc: dict) -> str:
+def summarize(rel: str, doc: dict, include_mockup: bool = False) -> str:
     goals, stmt = doc["goals"], doc["goal_statement"]
     done = sum(1 for g in goals if g["status"] == "done")
-    lines = [f"Goal ({rel}, {done}/{len(goals)} done): {stmt}" if stmt else f"Active goals in `{rel}` ({done}/{len(goals)} done):"]
+    tag = " (paused)" if doc["paused"] else ""
+    lines = [f"Goal ({rel}{tag}, {done}/{len(goals)} done): {stmt}" if stmt else f"Active goals in `{rel}`{tag} ({done}/{len(goals)} done):"]
     for g in goals:
         if g["status"] not in ("done", "skipped") and len(lines) < 13:
             lines.append(f"- {MARKS[g['status']]} {g['num']}. {LEAD_NUM_RE.sub('', g['title'])}")
             for t in g["tasks"]:
                 if t["status"] not in ("done", "skipped") and len(lines) < 13:
                     lines.append(f"  - {MARKS[t['status']]} {t['title']}")
+    if doc["trap"]:
+        trap_lines = doc["trap"].splitlines()[:4]
+        lines.append("Could look done without being done:\n" + "\n".join(trap_lines))
+    if include_mockup and doc["result_mockup"]:
+        m_lines = doc["result_mockup"].splitlines()[:12]
+        lines.append("Result mock-up:\n" + "\n".join(m_lines) + ("\n..." if len(doc["result_mockup"].splitlines()) > 12 else ""))
+    if doc["now"]:
+        lines.append(f"Now: {doc['now']}")
     if doc["needs_you"]:
         lines.append(f"Needs you: {doc['needs_you']}")
     if doc["you_should_know"]:
@@ -390,7 +455,6 @@ def cmd_hook() -> int:
     if ev == "PreToolUse":
         return emit(pre_tool_use(payload))
     if ev == "PostToolUse":
-        # Record mtime after the agent's own edit so PreInvocation only flags external user edits.
         tc = payload.get("toolCall") or {}
         raw_p = (tc.get("args") or {}).get("Path")
         art = payload.get("artifactDirectoryPath")
@@ -416,7 +480,7 @@ def cmd_hook() -> int:
     if not tf:
         return emit({})
     doc = parse_file(tf)
-    if not doc["flat"] and not doc["goal_statement"]:
+    if not doc["flat"] and not doc["goal_statement"] and not doc["now"]:
         return emit({})
     try:
         rel = str(tf.relative_to(cwd))
@@ -424,7 +488,7 @@ def cmd_hook() -> int:
         rel = tf.name
 
     in_prog = [i for i in doc["flat"] if i["status"] == "in_progress"]
-    has_open = any(i["status"] in ("in_progress", "blocked", "pending") for i in doc["flat"]) or (doc["goal_statement"] and not doc["flat"])
+    has_open = any(i["status"] in ("in_progress", "blocked", "pending") for i in doc["flat"]) or ((doc["goal_statement"] or doc["now"]) and not doc["flat"])
     sf = Path(payload["artifactDirectoryPath"]) / "scratch/.agy_tasks_hook_state.json" if payload.get("artifactDirectoryPath") else None
     cid = str(payload.get("conversationId") or "default")
     mtime = tf.stat().st_mtime_ns if tf.is_file() else 0
@@ -447,7 +511,8 @@ def cmd_hook() -> int:
         st = load_st()
         st[cid] = {"mtime_ns": mtime, "step_idx": 0}
         save_st(st)
-        return emit({"injectSteps": [{"systemMessage": {"systemMessage": summarize(rel, doc) + f"\nThe user's goal outranks summaries. Keep `{rel}` updated as you work."}}]})
+        tail = f"\n`{rel}` is paused (`<!-- paused -->`): treat as context only unless the user asks." if doc["paused"] else f"\nThe user's goal outranks summaries. Keep `{rel}` updated as you work."
+        return emit({"injectSteps": [{"systemMessage": {"systemMessage": summarize(rel, doc, include_mockup=True) + tail}}]})
 
     if ev == "PreInvocation" and has_open and int(payload.get("invocationNum") or 0) == 0:
         step = int(payload.get("initialNumSteps") or 0)
@@ -457,15 +522,16 @@ def cmd_hook() -> int:
             st[cid] = {"mtime_ns": mtime, "step_idx": step}
             save_st(st)
             return emit({})
-        changed, stale = prev["mtime_ns"] != mtime, (step - int(prev.get("step_idx", step))) >= REMIND_STEPS
+        changed = prev["mtime_ns"] != mtime
+        stale = (not doc["paused"]) and (step - int(prev.get("step_idx", step))) >= REMIND_STEPS
         if not (changed or stale):
             return emit({})
         st[cid] = {"mtime_ns": mtime, "step_idx": step}
         save_st(st)
         prefix = f"`{rel}` was edited (if by the user, their text stands). " if changed else "Step back and check the goal. "
-        return emit({"injectSteps": [{"systemMessage": {"systemMessage": prefix + summarize(rel, doc)}}]})
+        return emit({"injectSteps": [{"systemMessage": {"systemMessage": prefix + summarize(rel, doc, include_mockup=changed)}}]})
 
-    if ev == "Stop" and in_prog and not payload.get("continuationActive") and payload.get("terminationReason") == "NO_TOOL_CALL" and payload.get("fullyIdle") is not False:
+    if ev == "Stop" and (not doc["paused"]) and in_prog and not payload.get("continuationActive") and payload.get("terminationReason") == "NO_TOOL_CALL" and payload.get("fullyIdle") is not False:
         return emit({"decision": "continue", "reason": f"`{rel}` still has in-progress item(s): {'; '.join(i['title'] for i in in_prog[:3])}. If a background job or subagent will wake you, name it and stop. If waiting on the user, add `Needs you: <question> (default: ...)` and act on your default. Otherwise take the next step or update `{rel}` (`[x]`, `[!]`, or `[ ]`)."})
     return emit({})
 

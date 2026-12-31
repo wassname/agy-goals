@@ -69,10 +69,11 @@ agy plugin uninstall agy-tasks
 
 ## How to use
 
-Run `/agy-tasks:goals <idea>` inside an `agy` session to align on your goal (the skill inspects the repo read-only, proposes outcome-focused goals, asks up to 3–4 consequential questions with `ask_question`, then writes `goals.md`), or create `goals.md` / `task.md` by hand in your repository root. Once the file exists, the status bar and hooks activate automatically.
+Run `/agy-tasks:goals <idea>` inside an `agy` session to align on your goal (the skill inspects the repo read-only, drafts `# Goal`, numbered end-states, an optional `## Result mock-up`, and a `## Could look done without being done` check, grills you in 1–2 `ask_question` rounds, then writes `goals.md`), or create `goals.md` / `task.md` by hand in your repository root. Once the file exists, the status bar and hooks activate automatically.
 
-- Edit `# Goal` or level-1 checkboxes directly at any time. The agent sees your changes on the next turn and must ask for confirmation before altering your goal wording.
-- Let the agent manage indented sub-tasks, `## Log` entries, and `Needs you: <question> (default: ...)` lines while it works.
+- Edit `# Goal`, approved `## Result mock-up`, or level-1 checkboxes directly at any time. The agent sees your changes on the next turn and must ask for confirmation before altering user-approved sections.
+- Mark agent-drafted sections with `## Slop:` (for example `## Slop: Notes`) so they stay editable by the agent and never outrank your goal; remove `Slop:` to approve a section.
+- Use `Now: <step>` under `## Log` for open-ended exploration (rendered as `→ Now:` when no subtask is active), and `<!-- paused -->` (or `/agy-tasks:goals pause`) to silence reminders and `Stop` nudges while keeping the bar visible as `(paused)`.
 - When the agent tries to tick a level-1 goal `[x]`, the `PreToolUse` hook denies the edit until the read-only `task-verifier` subagent inspects `git diff` and cited files and replies `VERDICT: PASS`. Any `YOU SHOULD KNOW:` tradeoff flagged by `task-verifier` goes into `## Log` and surfaces in the bottom bar.
 - For unattended loops, pair `goals.md` with Antigravity's built-in `/schedule` or `/goal` commands.
 
