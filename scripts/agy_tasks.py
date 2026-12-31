@@ -26,7 +26,7 @@ TASK_BASENAMES = {"goals.md", "goal.md", "task.md", "tasks.md", "TASKS.md"}
 GENERIC_H = {"task", "tasks", "goal", "goals", "todo", "todos"}
 APPENDIX_H = {"log", "appendix", "notes", "evidence", "changelog", "history"}
 
-CHECKBOX_RE = re.compile(r"^([ \t]*)[-*]\s+\[([ xX/~*>!\?-])\]\s+(.+?)\s*$")
+CHECKBOX_RE = re.compile(r"^([ \t]*)[-*]\s+\[([ xX/~*>!\?-]?)\]\s+(.+?)\s*$")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 NEEDS_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?needs\s+you(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
 YSK_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?you\s+should\s+know(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
@@ -126,9 +126,14 @@ def parse_text(text: str) -> dict:
 
 def parse_file(path: Path) -> dict:
     try:
-        return parse_text(path.read_text(encoding="utf-8", errors="ignore"))
+        with path.open("rb") as fh:
+            raw = fh.read(128 * 1024)
+        text = raw.decode("utf-8", errors="ignore")
     except OSError:
         return parse_text("")
+    doc = parse_text(text)
+    doc["nonempty"] = bool(text.strip())
+    return doc
 
 
 # --- StatusLine widget ---
@@ -152,11 +157,12 @@ def is_active(status: str) -> bool:
 
 def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str]:
     goals, stmt, needs, ysk = doc["goals"], doc["goal_statement"], doc["needs_you"], doc["you_should_know"]
-    if not (goals or stmt or needs or ysk):
-        return []
-
     safe_w = max(24, width - 4)
     title = osc8(path, f"{BOLD}{label}{RESET}")
+    if not (goals or stmt or needs or ysk):
+        if doc.get("nonempty"):
+            return [f"{title}  {DIM}│ {trunc('no # Goal or - [ ] items parsed (click to open)', max(12, safe_w - len(label) - 5))}{RESET}"]
+        return []
     callouts = ([f"  {BOLD}? Needs you:{RESET} {trunc(needs, max(12, safe_w - 15))}"] if needs else []) + (
         [f"  {DIM}i You should know: {trunc(ysk, max(12, safe_w - 21))}{RESET}"] if ysk else []
     )
@@ -209,19 +215,19 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
 def cmd_statusline() -> int:
     try:
         payload = json.load(sys.stdin)
+        ws = payload.get("workspace") or {}
+        cwd = Path(ws.get("current_dir") or payload.get("cwd") or os.getcwd())
+        task_file = find_task_file(cwd, Path(ws["project_dir"]) if ws.get("project_dir") else None)
+        if not task_file:
+            return 0
+        try:
+            rel = str(task_file.relative_to(cwd))
+        except ValueError:
+            rel = task_file.name
+        if out := render_statusline(rel, parse_file(task_file), int(payload.get("terminal_width") or 100), task_file):
+            sys.stdout.write("\n".join(out) + "\n")
     except Exception:
         return 0
-    ws = payload.get("workspace") or {}
-    cwd = Path(ws.get("current_dir") or payload.get("cwd") or os.getcwd())
-    task_file = find_task_file(cwd, Path(ws["project_dir"]) if ws.get("project_dir") else None)
-    if not task_file:
-        return 0
-    try:
-        rel = str(task_file.relative_to(cwd))
-    except ValueError:
-        rel = task_file.name
-    if out := render_statusline(rel, parse_file(task_file), int(payload.get("terminal_width") or 100), task_file):
-        sys.stdout.write("\n".join(out) + "\n")
     return 0
 
 

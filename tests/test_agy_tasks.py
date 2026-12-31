@@ -44,6 +44,14 @@ class TestAgyTasks(unittest.TestCase):
                 self.assertIn(want, out)
             for nope in ("Done", "Sub done", "Fenced", "Ignored"):
                 self.assertNotIn(nope, out)
+            # Weird/unparseable non-empty file -> quiet clickable hint instead of crashing or silent blank
+            p.write_text("## Log\nonly log text\n", encoding="utf-8")
+            bad = run("statusline", {"cwd": td, "terminal_width": 100})
+            self.assertIn("no # Goal or - [ ] items parsed", bad)
+            self.assertIn("\033]8;;file://", bad)
+            # Typo checkbox `- [] foo` still parses as pending
+            p.write_text("- [] Missing space checkbox\n", encoding="utf-8")
+            self.assertIn("Missing space checkbox", run("statusline", {"cwd": td, "terminal_width": 100}))
 
     def test_hooks_verifier_gate_duplicates_post_tool_use_and_stop(self) -> None:
         with tempfile.TemporaryDirectory() as td:
