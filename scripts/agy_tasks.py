@@ -10,6 +10,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import os
 import re
@@ -317,15 +318,17 @@ def pre_tool_use(payload: dict) -> dict:
         return {"decision": "allow"}
 
     b, a = parse_text(before_text), parse_text(after_text)
-    bg, ag = {g["title"]: g["status"] for g in b["goals"]}, {g["title"]: g["status"] for g in a["goals"]}
+    b_done = Counter(g["title"] for g in b["goals"] if g["status"] == "done")
+    a_done = Counter(g["title"] for g in a["goals"] if g["status"] == "done")
 
-    if newly_done := [t for t, s in ag.items() if s == "done" and bg.get(t, "pending") != "done"]:
+    if newly_done := [t for t, c in a_done.items() if c > b_done[t]]:
         ok, why = verify_transcript_pass(str(payload.get("transcriptPath") or ""), str(payload.get("conversationId") or ""))
         if not ok:
             return {"decision": "deny", "reason": f"Cannot mark level-1 goal [x] ({'; '.join(newly_done[:2])}): {why}. Invoke read-only `task-verifier` to check git diff and cited files and return `VERDICT: PASS` first."}
 
     stmt_changed = bool(b["goal_statement"]) and b["goal_statement"] != a["goal_statement"]
-    altered = [t for t in bg if t not in ag]
+    b_all, a_all = Counter(g["title"] for g in b["goals"]), Counter(g["title"] for g in a["goals"])
+    altered = [t for t, c in b_all.items() if a_all[t] < c]
     if stmt_changed or altered:
         parts = (["edits `# Goal`"] if stmt_changed else []) + ([f"rewrites/removes level-1 goal(s): {'; '.join(altered[:2])}"] if altered else [])
         return {"decision": "ask", "reason": f"This edit to `{path.name}` {' and '.join(parts)}. Confirm to allow."}
