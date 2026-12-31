@@ -4,6 +4,8 @@ Plain-markdown goal and task tracking for Google Antigravity CLI (`agy`) using o
 
 Put a `goals.md` (or `task.md`) file in your repository. The plugin pins your goal statement, active tasks, and review callouts in a clickable bar below the prompt. Lifecycle hooks keep the agent aligned across sessions, and a tool hook blocks top-level goal tick-offs until a fresh read-only subagent verifies the diff and cited files.
 
+<img width="1135" height="253" alt="image" src="https://github.com/user-attachments/assets/78c28a4e-fb10-487b-8950-96bbd8e37e85" />
+
 ## What it looks like
 
 Given a `goals.md` at your repository root:
