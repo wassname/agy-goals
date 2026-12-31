@@ -9,15 +9,22 @@ Manage a plain-markdown `goals.md` (also recognizes `goal.md`, `task.md`, `tasks
 
 ## Format
 
+Write level-1 items as **observable end-states** (what "done" looks like and how the user judges it), not activities. Put the concrete actions to get there as indented sub-tasks:
+
 ```markdown
 # Goal
-Find metastable steering states at layer 16 and verify they stay coherent longer than baseline (not just higher norm or repetitive output).
+Find metastable steering states at layer 16 that stay coherent longer than baseline (not just higher norm or repetitive output).
 
-- [/] Map metastable directions across layers 12-20
+- [x] Eval harness runs cleanly with no bugs found in spot-checks
+  - [x] Fix prompt template
+  - [x] Verify null baseline
+- [/] Metastable states separate cleanly and make sense to a reader
   - [x] Load dataset & verify baseline
   - [/] Sweep layer 16 steering alpha
   - [ ] Compare against null baseline
-- [ ] Write demo & log result to RESEARCH_JOURNAL.md
+- [ ] Side-by-side demo shows longer coherence than baseline, logged with raw outputs
+  - [ ] Generate side-by-side transcripts
+  - [ ] Log numbers to RESEARCH_JOURNAL.md
 
 ## Log
 - 2026-12-31: Baseline verified in `outputs/baseline.json` (coherence 0.41).
@@ -31,7 +38,7 @@ Everything under `## Log` or `## Appendix` is ignored by the checklist parser; `
 
 ## Actions
 
-- **Create**: Default to root `goals.md`. Write the `# Goal` statement in the user's words (include what could look done without being done when useful), level-1 user goals, initial indented sub-tasks, and an empty `## Log`.
+- **Create**: Default to root `goals.md`. Write `# Goal` and level-1 items as observable end-states in the user's words (include what could look done without being done when useful), concrete actions as indented sub-tasks, and an empty `## Log`.
 - **Verify a level-1 goal**: Before ticking a level-1 goal `[x]`, invoke the read-only `task-verifier` subagent to check `git diff` and cited files. `PreToolUse` denies level-1 `[x]` edits until `task-verifier` returns `VERDICT: PASS`. Record the evidence path under `## Log`, and copy any `YOU SHOULD KNOW:` line from `task-verifier` verbatim.
 - **Audit / Sync**: Compare open goals and sub-tasks against actual files and logs without rewriting user-owned goals.
 - **Prune**: Only when asked, move old `[x]` / `[-]` goals into `## Appendix` (completed goals collapse automatically in the bar).

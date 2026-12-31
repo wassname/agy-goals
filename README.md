@@ -12,15 +12,15 @@ Given a `goals.md` at your repository root:
 
 ```markdown
 # Goal
-Find metastable steering states at layer 16 and verify they stay coherent longer than baseline.
+Find metastable steering states at layer 16 that stay coherent longer than baseline.
 
-- [x] Set up clean eval harness
+- [x] Eval harness runs cleanly with no bugs found in spot-checks
   - [x] Fix prompt template
-- [/] Map metastable directions across layers 12-20
+- [/] Metastable states separate cleanly and make sense to a reader
   - [x] Load dataset & verify baseline
   - [/] Sweep layer 16 steering alpha
   - [ ] Compare against null baseline
-- [ ] Write demo & log result to RESEARCH_JOURNAL.md
+- [ ] Side-by-side demo shows longer coherence than baseline, logged in RESEARCH_JOURNAL.md
   - [ ] Generate side-by-side transcripts
   - [ ] Log numbers to journal
 
@@ -33,8 +33,8 @@ Find metastable steering states at layer 16 and verify they stay coherent longer
 Antigravity CLI renders this below your default status bar, capped at five lines total:
 
 ```text
-goals.md  ✓▸◻  1/3  │ Find metastable steering states at layer 16 and verify they stay coherent…
-  ▸ 2. Map metastable directions across layers 12-20  ✓▸◻ 1/3
+goals.md  ✓▸◻  1/3  │ Find metastable steering states at layer 16 that stay coherent longer th…
+  ▸ 2. Metastable states separate cleanly and make sense to a reader  ✓▸◻ 1/3
     ▸ Sweep layer 16 steering alpha
   ? Needs you: include layer 20 too? (default: finish layer 16 first)
   i You should know: (from task-verifier) baseline used greedy decoding while sweep used temp 0.7.
@@ -80,9 +80,9 @@ Run `/agy-tasks:goals` inside an `agy` session to draft a `goals.md` with the ag
 
 The plugin walks up from the current directory to the `.git` root looking for `goals.md`, `goal.md`, `task.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`, or `.agents/task.md`.
 
-- The top `# Goal` paragraph holds your short goal statement.
-- First-level checkboxes (`- [ ]`) hold user goals or milestones.
-- Indented checkboxes (`  - [ ]`) hold agent sub-tasks under each goal.
+- The top `# Goal` paragraph holds your short end-state goal statement.
+- First-level checkboxes (`- [ ]` or `1. [ ]`) hold observable user end-states (what "done" looks like, such as "eval harness passes spot-checks with no bugs found", rather than activities like "set up eval harness").
+- Indented checkboxes (`  - [ ]`) hold concrete agent tasks to reach each outcome.
 - Optional `## Log` or `## Appendix` sections at the bottom hold dated evidence links, `Needs you:` questions, and `You should know:` notes from `task-verifier`.
 
 Checkbox glyphs in the status bar: `[ ]` open (`◻`), `[/]` active (`▸`), `[x]` done (`✓`), `[!]` blocked (`!`), `[-]` skipped (`–`).

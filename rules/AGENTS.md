@@ -3,9 +3,9 @@
 When a root `goals.md` or `task.md` (also `goal.md`, `tasks.md`, `TASKS.md`, `.agents/goals.md`, `.agents/tasks.md`) exists in the workspace — or when the user asks to track multi-step work — keep it accurate with normal file edits. Default to root `goals.md` for new files.
 
 Structure (rendered live in the CLI status bar):
-- `# Goal` paragraph: user's actual goal in plain words (what success looks like).
-- Level-1 checkboxes (`- [ ]`): user goals / milestones.
-- Indented checkboxes (`  - [ ]`): tasks under that goal.
+- `# Goal` paragraph: user's actual end-state in plain words (what success looks like and how they will judge it).
+- Level-1 checkboxes (`- [ ]`): observable user outcomes / end-states — what is true when done, not activities (e.g., "eval harness passes spot-checks with no remaining bugs", not "set up eval harness").
+- Indented checkboxes (`  - [ ]`): concrete tasks / actions to reach that outcome.
 - Optional `## Log` / `## Appendix` at the bottom: dated 1-line evidence links and decisions (ignored by checklist parser).
 - Optional callouts surfaced in the status bar: `Needs you: <question> (default: <what you act on>)` (written by you when a decision is the user's), and `You should know: <real tradeoff or risk>` (copied verbatim when `task-verifier` flags one; never routine status notes).
 
