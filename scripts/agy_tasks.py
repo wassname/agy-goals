@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""agy-tasks: single-file runtime for Antigravity CLI statusLine, hooks, and setup.
+
+Subcommands:
+  statusline   Render <=5-line clickable monochrome widget for goals.md / task.md
+  hook         Handle SessionStart, PreInvocation, PreToolUse, and Stop hooks
+  enable       Wire statusLine into ~/.gemini/antigravity-cli/settings.json (--disable to revert)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from urllib.parse import quote
+
+TASK_CANDIDATES = (
+    "goals.md", "goal.md", "task.md", "tasks.md", "TASKS.md",
+    ".agents/goals.md", ".agents/tasks.md", ".agents/task.md",
+)
+TASK_BASENAMES = {"goals.md", "goal.md", "task.md", "tasks.md", "TASKS.md"}
+GENERIC_H = {"task", "tasks", "goal", "goals", "todo", "todos"}
+APPENDIX_H = {"log", "appendix", "notes", "evidence", "changelog", "history"}
+
+CHECKBOX_RE = re.compile(r"^([ \t]*)[-*]\s+\[([ xX/~*>!\?-])\]\s+(.+?)\s*$")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+NEEDS_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?needs\s+you(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
+YSK_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?you\s+should\s+know(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
+VERDICT_PASS_RE = re.compile(r"(?:^|\n|content=)\s*(?:\*\*)?VERDICT\s*:\s*PASS(?:\*\*)?\b", re.I)
+CONV_ID_RE = re.compile(r'"conversationId"\s*:\s*"([a-f0-9-]+)"', re.I)
+SENDER_RE = re.compile(r"sender=([a-f0-9-]+)", re.I)
+
+RESET, DIM, BOLD = "\033[0m", "\033[2m", "\033[1m"
+GLYPHS = {"done": ("✓", DIM), "in_progress": ("▸", BOLD), "blocked": ("!", BOLD), "failed": ("!", BOLD), "skipped": ("–", DIM), "pending": ("◻", DIM)}
+MARKS = {"in_progress": "[/]", "blocked": "[!]", "pending": "[ ]", "done": "[x]", "skipped": "[-]"}
+MAX_TOTAL_LINES, MAX_SUBTASKS, MAX_TICKS, REMIND_STEPS = 5, 2, 16, 12
+
+
+# --- Parsing ---
+
+def strip_md(s: str) -> str:
+    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+    return " ".join(re.sub(r"`([^`]+)`", r"\1", s).split())
+
+
+def status_of(mark: str) -> str:
+    if mark in ("x", "X"):
+        return "done"
+    if mark in ("/", "~", "*", ">"):
+        return "in_progress"
+    if mark in ("!", "?"):
+        return "blocked"
+    return "skipped" if mark == "-" else "pending"
+
+
+def find_task_file(cwd: Path, stop: Path | None = None) -> Path | None:
+    try:
+        cur = cwd.resolve()
+    except OSError:
+        return None
+    stop_res = stop.resolve() if stop else None
+    for _ in range(12):
+        for rel in TASK_CANDIDATES:
+            if (p := cur / rel).is_file():
+                return p
+        if (cur / ".git").exists() or (stop_res and cur == stop_res) or cur.parent == cur:
+            break
+        cur = cur.parent
+    return None
+
+
+def parse_text(text: str) -> dict:
+    doc: dict = {"goal_statement": "", "goals": [], "flat": [], "needs_you": "", "you_should_know": ""}
+    in_fence = in_fm = in_app = False
+    heading, preamble, raw = "", [], []
+
+    for idx, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if idx == 1 and s == "---":
+            in_fm = True
+            continue
+        if in_fm:
+            in_fm = s != "---"
+            continue
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if m := NEEDS_RE.match(line):
+            doc["needs_you"] = strip_md(m.group(1))
+            continue
+        if m := YSK_RE.match(line):
+            doc["you_should_know"] = strip_md(m.group(1))
+            continue
+        if s.startswith("#"):
+            h = strip_md(s.lstrip("#").strip())
+            if h.lower() in APPENDIX_H:
+                in_app = True
+            elif not in_app and not raw and h.lower() not in GENERIC_H and not heading:
+                heading = h
+            continue
+        if in_app:
+            continue
+        if m := CHECKBOX_RE.match(line):
+            raw.append((len(m.group(1).replace("\t", "  ")), {"status": status_of(m.group(2)), "title": strip_md(m.group(3))}))
+        elif not raw and s and not s.startswith("<!--"):
+            if cleaned := strip_md(s.lstrip(">").strip()):
+                preamble.append(cleaned)
+
+    doc["goal_statement"] = " ".join(preamble[:2]) if preamble else heading
+    if raw:
+        base = min(ind for ind, _ in raw)
+        for ind, item in raw:
+            doc["flat"].append(item)
+            if ind == base or not doc["goals"]:
+                doc["goals"].append(dict(item, tasks=[]))
+            else:
+                doc["goals"][-1]["tasks"].append(item)
+    return doc
+
+
+def parse_file(path: Path) -> dict:
+    try:
+        return parse_text(path.read_text(encoding="utf-8", errors="ignore"))
+    except OSError:
+        return parse_text("")
+
+
+# --- StatusLine widget ---
+
+def trunc(s: str, w: int) -> str:
+    return s if w <= 4 or len(s) <= w else s[: max(1, w - 1)] + "…"
+
+
+def osc8(path: Path, label: str) -> str:
+    return f"\033]8;;file://{quote(str(path.resolve()), safe='/:')}\033\\{label}\033]8;;\033\\"
+
+
+def ticks(items: list[dict], cap: int = MAX_TICKS) -> str:
+    bar = "".join(f"{GLYPHS[i['status']][1]}{GLYPHS[i['status']][0]}{RESET}" for i in items[:cap])
+    return bar + (f"{DIM}+{len(items) - cap}{RESET}" if len(items) > cap else "")
+
+
+def is_active(status: str) -> bool:
+    return status in ("in_progress", "blocked", "failed")
+
+
+def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str]:
+    goals, stmt, needs, ysk = doc["goals"], doc["goal_statement"], doc["needs_you"], doc["you_should_know"]
+    if not (goals or stmt or needs or ysk):
+        return []
+
+    title = osc8(path, f"{BOLD}{label}{RESET}")
+    callouts = ([f"  {BOLD}? Needs you:{RESET} {trunc(needs, max(16, width - 16))}"] if needs else []) + (
+        [f"  {DIM}i You should know: {trunc(ysk, max(16, width - 22))}{RESET}"] if ysk else []
+    )
+    if not goals:
+        hdr = f"{title}  {DIM}│{RESET} {trunc(stmt, max(16, width - len(label) - 4))}" if stmt else title
+        return ([hdr] + callouts)[:MAX_TOTAL_LINES]
+
+    done = sum(1 for g in goals if g["status"] == "done")
+    active = [g for g in goals if is_active(g["status"]) or (g["status"] == "pending" and any(is_active(t["status"]) for t in g["tasks"]))]
+    pending = [g for g in goals if g["status"] == "pending" and g not in active]
+    prefix_len = len(label) + 4 + min(len(goals), MAX_TICKS) + len(f"{done}/{len(goals)}")
+    hdr = f"{title}  {ticks(goals)}  {DIM}{done}/{len(goals)}{RESET}"
+    if stmt and width - prefix_len > 18:
+        hdr += f"  {DIM}│{RESET} {trunc(stmt, width - prefix_len - 4)}"
+
+    budget = max(0, MAX_TOTAL_LINES - 1 - len(callouts))
+    body: list[str] = []
+    ordered = active + pending
+    for idx, g in enumerate(ordered):
+        if len(body) >= budget:
+            break
+        subs = g["tasks"]
+        gg, gc = GLYPHS[g["status"]]
+        sub_str, sub_len = "", 0
+        if subs:
+            sd = sum(1 for t in subs if t["status"] == "done")
+            sub_str = f"  {ticks(subs, 10)} {DIM}{sd}/{len(subs)}{RESET}"
+            sub_len = 3 + min(len(subs), 10) + len(f"{sd}/{len(subs)}")
+        gt = trunc(g["title"], max(16, width - 6 - sub_len))
+        body.append(f"  {gc}{gg}{RESET} {BOLD + gt + RESET if g in active else gt}{sub_str}")
+
+        if subs and (g in active or (not active and idx == 0)):
+            open_subs = [t for t in subs if is_active(t["status"])] + [t for t in subs if t["status"] == "pending"]
+            reserve = 1 if (len(ordered) - idx - 1 > 0 and budget >= 3) else 0
+            for t in open_subs[: min(MAX_SUBTASKS, max(0, budget - len(body) - reserve))]:
+                tg, tc = GLYPHS[t["status"]]
+                style = BOLD if t["status"] == "in_progress" else DIM
+                body.append(f"    {tc}{tg}{RESET} {style}{trunc(t['title'], max(16, width - 8))}{RESET}")
+
+    hidden = len(ordered) - sum(1 for ln in body if ln.startswith("  ") and not ln.startswith("    "))
+    if hidden > 0 and budget >= 3:
+        more = f"  {DIM}+{hidden} more{RESET}"
+        body.append(more) if len(body) < budget else body.__setitem__(-1, more)
+
+    return ([hdr] + body + callouts)[:MAX_TOTAL_LINES]
+
+
+def cmd_statusline() -> int:
+    try:
+        payload = json.load(sys.stdin)
+    except Exception:
+        return 0
+    ws = payload.get("workspace") or {}
+    cwd = Path(ws.get("current_dir") or payload.get("cwd") or os.getcwd())
+    task_file = find_task_file(cwd, Path(ws["project_dir"]) if ws.get("project_dir") else None)
+    if not task_file:
+        return 0
+    try:
+        rel = str(task_file.relative_to(cwd))
+    except ValueError:
+        rel = task_file.name
+    if out := render_statusline(rel, parse_file(task_file), int(payload.get("terminal_width") or 100), task_file):
+        sys.stdout.write("\n".join(out) + "\n")
+    return 0
+
+
+# --- Lifecycle hooks ---
+
+def _unquote(v: object) -> str:
+    if not isinstance(v, str):
+        return ""
+    s = v.strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        try:
+            if isinstance(d := json.loads(s), str):
+                return d
+        except json.JSONDecodeError:
+            pass
+    return s
+
+
+def verify_transcript_pass(transcript_path: str, conv_id: str) -> tuple[bool, str]:
+    cands = []
+    if transcript_path:
+        cands.append(Path(transcript_path))
+        if "/.gemini/antigravity/" in transcript_path:
+            cands.append(Path(transcript_path.replace("/.gemini/antigravity/", "/.gemini/antigravity-cli/", 1)))
+    if conv_id:
+        cands.append(Path.home() / ".gemini/antigravity-cli/brain" / conv_id / ".system_generated/logs/transcript.jsonl")
+    p = next((c for c in cands if c.is_file()), None)
+    if not p:
+        return False, "transcript.jsonl not found"
+    try:
+        with p.open("rb") as fh:
+            if (sz := p.stat().st_size) > 1024 * 1024:
+                fh.seek(sz - 1024 * 1024)
+                fh.readline()
+            chunk = fh.read().decode("utf-8", errors="ignore")
+    except OSError:
+        return False, "could not read transcript.jsonl"
+
+    vids, awaiting, last_pass, last_edit = set(), False, -1, -1
+    for idx, line in enumerate(chunk.splitlines()):
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        et, src = e.get("type") or "", e.get("source") or ""
+        if et == "PLANNER_RESPONSE":
+            for tc in e.get("tool_calls") or []:
+                n, a = tc.get("name") or "", tc.get("args") or {}
+                if n == "invoke_subagent" and _unquote(a.get("TypeName")) == "task-verifier":
+                    awaiting = True
+                elif n in ("edit_file", "write_file") and (fp := _unquote(a.get("Path"))) and Path(fp).name not in TASK_BASENAMES:
+                    last_edit = idx
+        elif et == "GENERIC" and awaiting:
+            if m := CONV_ID_RE.search(str(e.get("content") or "")):
+                vids.add(m.group(1))
+                awaiting = False
+        elif et == "SYSTEM_MESSAGE" and src == "SYSTEM" and vids:
+            c = str(e.get("content") or "")
+            if (ms := SENDER_RE.search(c)) and ms.group(1) in vids and VERDICT_PASS_RE.search(c):
+                last_pass = idx
+
+    if last_pass < 0:
+        return False, "no task-verifier VERDICT: PASS found in transcript"
+    if last_edit > last_pass:
+        return False, "workspace files changed after last task-verifier PASS; re-run task-verifier"
+    return True, "verified"
+
+
+def simulate_edit(tool: str, args: dict, before: str) -> str | None:
+    if tool == "write_file" and isinstance(args.get("Content"), str):
+        return before + args["Content"] if args.get("Append") else args["Content"]
+    if tool == "edit_file":
+        if isinstance(edits := args.get("Edits"), list) and edits:
+            out = before
+            for e in edits:
+                if isinstance(e, dict) and isinstance(e.get("Target"), str) and isinstance(e.get("Replacement"), str):
+                    out = out.replace(e["Target"], e["Replacement"])
+            return out
+        if isinstance(args.get("Target"), str) and isinstance(args.get("Replacement"), str) and args["Target"] in before:
+            return before.replace(args["Target"], args["Replacement"])
+    return None
+
+
+def pre_tool_use(payload: dict) -> dict:
+    tc = payload.get("toolCall") or {}
+    tool, args = str(tc.get("name") or ""), tc.get("args") or {}
+    if tool not in ("edit_file", "write_file") or not isinstance(raw := args.get("Path"), str):
+        return {"decision": "allow"}
+    path = Path(raw)
+    if path.name not in TASK_BASENAMES or not path.is_file():
+        return {"decision": "allow"}
+    try:
+        before_text = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return {"decision": "allow"}
+    if (after_text := simulate_edit(tool, args, before_text)) is None:
+        return {"decision": "allow"}
+
+    b, a = parse_text(before_text), parse_text(after_text)
+    bg, ag = {g["title"]: g["status"] for g in b["goals"]}, {g["title"]: g["status"] for g in a["goals"]}
+
+    if newly_done := [t for t, s in ag.items() if s == "done" and bg.get(t, "pending") != "done"]:
+        ok, why = verify_transcript_pass(str(payload.get("transcriptPath") or ""), str(payload.get("conversationId") or ""))
+        if not ok:
+            return {"decision": "deny", "reason": f"Cannot mark level-1 goal [x] ({'; '.join(newly_done[:2])}): {why}. Invoke read-only `task-verifier` to check git diff and cited files and return `VERDICT: PASS` first."}
+
+    stmt_changed = bool(b["goal_statement"]) and b["goal_statement"] != a["goal_statement"]
+    altered = [t for t in bg if t not in ag]
+    if stmt_changed or altered:
+        parts = (["edits `# Goal`"] if stmt_changed else []) + ([f"rewrites/removes level-1 goal(s): {'; '.join(altered[:2])}"] if altered else [])
+        return {"decision": "ask", "reason": f"This edit to `{path.name}` {' and '.join(parts)}. Confirm to allow."}
+    return {"decision": "allow"}
+
+
+def summarize(rel: str, doc: dict) -> str:
+    goals, stmt = doc["goals"], doc["goal_statement"]
+    done = sum(1 for g in goals if g["status"] == "done")
+    lines = [f"Goal ({rel}, {done}/{len(goals)} done): {stmt}" if stmt else f"Active goals in `{rel}` ({done}/{len(goals)} done):"]
+    for g in goals:
+        if g["status"] not in ("done", "skipped") and len(lines) < 13:
+            lines.append(f"- {MARKS[g['status']]} {g['title']}")
+            for t in g["tasks"]:
+                if t["status"] not in ("done", "skipped") and len(lines) < 13:
+                    lines.append(f"  - {MARKS[t['status']]} {t['title']}")
+    if doc["needs_you"]:
+        lines.append(f"Needs you: {doc['needs_you']}")
+    if doc["you_should_know"]:
+        lines.append(f"You should know: {doc['you_should_know']}")
+    return "\n".join(lines)
+
+
+def emit(obj: dict) -> int:
+    sys.stdout.write(json.dumps(obj) + "\n")
+    return 0
+
+
+def cmd_hook() -> int:
+    try:
+        payload = json.load(sys.stdin)
+    except Exception:
+        return emit({})
+    ev = payload.get("hookEventName") or ""
+    if ev == "PreToolUse":
+        return emit(pre_tool_use(payload))
+
+    ws = payload.get("workspacePaths") or []
+    cwd_str = payload.get("cwd") or (ws[0] if ws else "")
+    if not cwd_str:
+        return emit({})
+    cwd = Path(cwd_str)
+    tf = find_task_file(cwd, Path(ws[0]) if ws else None)
+    if not tf:
+        return emit({})
+    doc = parse_file(tf)
+    if not doc["flat"] and not doc["goal_statement"]:
+        return emit({})
+    try:
+        rel = str(tf.relative_to(cwd))
+    except ValueError:
+        rel = tf.name
+
+    in_prog = [i for i in doc["flat"] if i["status"] == "in_progress"]
+    has_open = any(i["status"] in ("in_progress", "blocked", "pending") for i in doc["flat"]) or (doc["goal_statement"] and not doc["flat"])
+    sf = Path(payload["artifactDirectoryPath"]) / "scratch/.agy_tasks_hook_state.json" if payload.get("artifactDirectoryPath") else None
+    cid = str(payload.get("conversationId") or "default")
+    mtime = tf.stat().st_mtime_ns if tf.is_file() else 0
+
+    def load_st() -> dict:
+        try:
+            return json.loads(sf.read_text(encoding="utf-8")) if sf else {}
+        except Exception:
+            return {}
+
+    def save_st(st: dict) -> None:
+        if sf:
+            try:
+                sf.parent.mkdir(parents=True, exist_ok=True)
+                sf.write_text(json.dumps(st), encoding="utf-8")
+            except OSError:
+                pass
+
+    if ev == "SessionStart" and has_open:
+        st = load_st()
+        st[cid] = {"mtime_ns": mtime, "step_idx": 0}
+        save_st(st)
+        return emit({"injectSteps": [{"systemMessage": {"systemMessage": summarize(rel, doc) + f"\nThe user's goal outranks summaries. Keep `{rel}` updated as you work."}}]})
+
+    if ev == "PreInvocation" and has_open and int(payload.get("invocationNum") or 0) == 0:
+        step = int(payload.get("initialNumSteps") or 0)
+        st = load_st()
+        prev = st.get(cid) or {}
+        if prev.get("mtime_ns") is None:
+            st[cid] = {"mtime_ns": mtime, "step_idx": step}
+            save_st(st)
+            return emit({})
+        changed, stale = prev["mtime_ns"] != mtime, (step - int(prev.get("step_idx", step))) >= REMIND_STEPS
+        if not (changed or stale):
+            return emit({})
+        st[cid] = {"mtime_ns": mtime, "step_idx": step}
+        save_st(st)
+        prefix = f"`{rel}` was edited (if by the user, their text stands). " if changed else "Step back and check the goal. "
+        return emit({"injectSteps": [{"systemMessage": {"systemMessage": prefix + summarize(rel, doc)}}]})
+
+    if ev == "Stop" and in_prog and not payload.get("continuationActive") and payload.get("terminationReason") == "NO_TOOL_CALL" and payload.get("fullyIdle") is not False:
+        return emit({"decision": "continue", "reason": f"`{rel}` still has in-progress item(s): {'; '.join(i['title'] for i in in_prog[:3])}. If a background job or subagent will wake you, name it and stop. If waiting on the user, add `Needs you: <question> (default: ...)` and act on your default. Otherwise take the next step or update `{rel}` (`[x]`, `[!]`, or `[ ]`)."})
+    return emit({})
+
+
+# --- Setup helper ---
+
+def cmd_enable(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="agy_tasks.py enable")
+    ap.add_argument("--settings", type=Path, default=Path.home() / ".gemini/antigravity-cli/settings.json")
+    ap.add_argument("--replace-default", action="store_true")
+    ap.add_argument("--disable", action="store_true")
+    args = ap.parse_args(argv)
+
+    sp = args.settings.expanduser()
+    data = json.loads(sp.read_text(encoding="utf-8")) if sp.is_file() else {}
+    if args.disable:
+        data["statusLine"] = {"type": "", "command": "", "enabled": True}
+        msg = "Disabled custom statusLine"
+    else:
+        script = Path(__file__).resolve()
+        try:
+            cmd_path = "~/" + script.relative_to(Path.home().resolve()).as_posix()
+        except ValueError:
+            cmd_path = str(script)
+        cmd = f"python3 {cmd_path} statusline"
+        data["statusLine"] = {"type": "command", "command": cmd, "enabled": True, "stack_with_default": not args.replace_default}
+        msg = f"Enabled statusLine -> {cmd}"
+    sp.parent.mkdir(parents=True, exist_ok=True)
+    sp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    print(f"{msg} in {sp}\nRestart agy (for example `agy -c`) for the change to take effect.")
+    return 0
+
+
+if __name__ == "__main__":
+    sub = sys.argv[1] if len(sys.argv) > 1 else ""
+    if sub == "statusline":
+        raise SystemExit(cmd_statusline())
+    if sub == "hook":
+        raise SystemExit(cmd_hook())
+    if sub == "enable":
+        raise SystemExit(cmd_enable(sys.argv[2:]))
+    sys.stderr.write("Usage: agy_tasks.py <statusline|hook|enable>\n")
+    raise SystemExit(2)

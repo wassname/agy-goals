@@ -53,7 +53,7 @@ agy plugin install https://github.com/wassname/agy-tasks
 2. Wire the status bar script into `~/.gemini/antigravity-cli/settings.json` so it stacks below the built-in model and quota line:
 
 ```bash
-python3 ~/.gemini/config/plugins/agy-tasks/scripts/enable-statusline.py
+python3 ~/.gemini/config/plugins/agy-tasks/scripts/agy_tasks.py enable
 ```
 
 3. Restart `agy` (for example `agy -c`) so the status bar, hooks, rule, skill, and verifier subagent load.
@@ -61,7 +61,7 @@ python3 ~/.gemini/config/plugins/agy-tasks/scripts/enable-statusline.py
 To remove later:
 
 ```bash
-python3 ~/.gemini/config/plugins/agy-tasks/scripts/enable-statusline.py --disable
+python3 ~/.gemini/config/plugins/agy-tasks/scripts/agy_tasks.py enable --disable
 agy plugin uninstall agy-tasks
 ```
 
@@ -89,14 +89,13 @@ Checkbox glyphs in the status bar: `[ ]` open (`◻`), `[/]` active (`▸`), `[x
 
 | Component | Entry point | Scope |
 | :--- | :--- | :--- |
-| Status widget | [scripts/statusline.py](scripts/statusline.py) | CLI status bar |
+| Runtime script | [scripts/agy_tasks.py](scripts/agy_tasks.py) | Status bar, hooks, setup |
 | Lifecycle hooks | [hooks.json](hooks.json) | Session, turn, edit, stop |
 | Goal verifier | [agents/task-verifier.md](agents/task-verifier.md) | Read-only subagent |
 | Always-on rule | [rules/AGENTS.md](rules/AGENTS.md) | Active with `goals.md` / `task.md` |
 | Slash skill | [skills/tasklist/SKILL.md](skills/tasklist/SKILL.md) | `/tasklist` |
-| Setup helper | [scripts/enable-statusline.py](scripts/enable-statusline.py) | Edits `settings.json` |
 
-The status widget reads your goals file and renders up to five monochrome lines below the prompt. The hook script ([scripts/task-hook.py](scripts/task-hook.py)) injects open goals at `SessionStart`, checks for manual edits or periodic drift at turn start (`PreInvocation`, preserving prompt cache), gates level-1 `[x]` ticks and goal rewrites in `PreToolUse`, and nudges once on `Stop` if a `[/]` item is still open.
+One Python script ([scripts/agy_tasks.py](scripts/agy_tasks.py)) powers the status widget, the hooks, and the `settings.json` helper. The status widget renders up to five monochrome lines below the prompt. The hooks inject open goals at `SessionStart`, check for manual edits or periodic drift at turn start (`PreInvocation`, preserving prompt cache), gate level-1 `[x]` ticks and goal rewrites in `PreToolUse`, and nudge once on `Stop` if a `[/]` item is still open.
 
 ## Local development
 
