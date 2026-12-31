@@ -4,7 +4,8 @@ Plain-markdown goal and task tracking for Google Antigravity CLI (`agy`), using 
 
 Long agent sessions often drift away from what you asked for. This plugin reads a plain Markdown file (a goal file) and displays your goal statement, open tasks, and review notices in a compact bar below the prompt (a status line widget). Automatic checks (lifecycle hooks) protect your goal wording from silent edits and block top-level tick-offs until a fresh read-only subagent (the goal verifier) checks your files on disk.
 
-<img width="1135" height="253" alt="image" src="https://github.com/user-attachments/assets/78c28a4e-fb10-487b-8950-96bbd8e37e85" />
+<img width="2205" height="192" alt="image" src="https://github.com/user-attachments/assets/6f61a30d-737b-4ecf-9b8c-f73d139aca32" />
+
 
 ## What it looks like
 
