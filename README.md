@@ -105,19 +105,4 @@ python3 -m unittest discover -s tests
 agy plugin validate --strict .
 ```
 
-<details>
-<summary>How to cite</summary>
-
-```bibtex
-@software{wassname_agy_tasks_2026,
-  author  = {wassname},
-  title   = {agy-tasks: Plain-markdown goal and task tracking plugin for Google Antigravity CLI},
-  year    = {2026},
-  version = {0.1.0},
-  url     = {https://github.com/wassname/agy-tasks}
-}
-```
-
-</details>
-
 <!-- Drafted with Antigravity (Gemini) -->
