@@ -28,16 +28,14 @@ Find metastable steering states at layer 16 and verify they stay coherent longer
 - Needs you: include layer 20 too? (default: finish layer 16 first)
 ```
 
-Antigravity CLI renders this below your default status bar:
+Antigravity CLI renders this below your default status bar (hard-capped at 5 lines total so it never eats your terminal):
 
 ```text
-● goals.md  ✔✳◻  1/3  │ Find metastable steering states at layer 16 and verify they stay coherent…
-  ✳ Map metastable directions across layers 12-20  ✔✳◻ 1/3
-    ✳ Sweep layer 16 steering alpha
-    ◻ Compare against null baseline
-  ◻ Write demo & log result to RESEARCH_JOURNAL.md  ◻◻ 0/2
+goals.md  ✓▸◻  1/3  │ Find metastable steering states at layer 16 and verify they stay coherent…
+  ▸ Map metastable directions across layers 12-20  ✓▸◻ 1/3
+    ▸ Sweep layer 16 steering alpha
   ? Needs you: include layer 20 too? (default: finish layer 16 first)
-  ⓘ You should know: (from task-verifier) baseline used greedy decoding while sweep used temp 0.7.
+  i You should know: (from task-verifier) baseline used greedy decoding while sweep used temp 0.7.
 ```
 
 - `goals.md` / `task.md` is a clickable terminal hyperlink (OSC 8 `file://` URI) that opens the file in your editor.
@@ -79,7 +77,7 @@ The plugin walks up from `cwd` to `.git` root looking for `goals.md`, `goal.md`,
 - **Indented checkboxes (`  - [ ]`)**: agent-managed sub-tasks under each goal.
 - **`## Log` / `## Appendix`**: dated evidence links, decisions, and `Needs you:` / `You should know:` callouts.
 
-Checkbox states: `[ ]` open (`◻`), `[/]` active (`✳`), `[x]` verified done (`✔`), `[!]` blocked or needs user (`✖`), `[-]` skipped (`–`).
+Checkbox states: `[ ]` open (`◻`), `[/]` active (`▸`), `[x]` verified done (`✓`), `[!]` blocked or needs user (`!`), `[-]` skipped (`–`).
 
 ## What is bundled
 

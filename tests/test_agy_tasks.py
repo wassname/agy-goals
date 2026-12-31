@@ -120,9 +120,23 @@ class TestStatusLine(unittest.TestCase):
             self.assertIn("Running step", out)
             self.assertIn("Needs you:", out)
             self.assertIn("You should know:", out)
+            self.assertLessEqual(len(out.strip().splitlines()), 5)
             self.assertNotIn("Done goal", out)
             self.assertNotIn("Finished step", out)
             self.assertNotIn("Hidden pending subtask", out)
+
+    def test_hard_five_line_cap_with_many_goals(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            many = "# Goal\nHuge project.\n\n" + "\n".join(
+                f"- [{'/' if i == 0 else ' '}] Goal {i}\n  - [{'/' if i == 0 else ' '}] Sub {i}.1\n  - [ ] Sub {i}.2\n  - [ ] Sub {i}.3"
+                for i in range(25)
+            ) + "\n\n## Log\n- Needs you: pick A or B?\n- You should know: tradeoff X.\n"
+            (Path(td) / "goals.md").write_text(many, encoding="utf-8")
+            out = run_script(STATUSLINE, {"cwd": td, "terminal_width": 100})
+            lines = out.strip().splitlines()
+            self.assertLessEqual(len(lines), 5)
+            self.assertIn("Needs you:", out)
+            self.assertIn("You should know:", out)
 
     def test_all_done_collapses_to_single_line(self) -> None:
         with tempfile.TemporaryDirectory() as td:
