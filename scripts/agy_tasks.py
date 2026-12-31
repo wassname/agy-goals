@@ -26,7 +26,8 @@ TASK_BASENAMES = {"goals.md", "goal.md", "task.md", "tasks.md", "TASKS.md"}
 GENERIC_H = {"task", "tasks", "goal", "goals", "todo", "todos"}
 APPENDIX_H = {"log", "appendix", "notes", "evidence", "changelog", "history"}
 
-CHECKBOX_RE = re.compile(r"^([ \t]*)[-*]\s+\[([ xX/~*>!\?-]?)\]\s+(.+?)\s*$")
+CHECKBOX_RE = re.compile(r"^([ \t]*)(?:[-*]|\d+[.)])\s+\[([ xX/~*>!\?-]?)\]\s+(.+?)\s*$")
+LEAD_NUM_RE = re.compile(r"^(?:#?\d+[.):]?)\s+")
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 NEEDS_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?needs\s+you(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
 YSK_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?you\s+should\s+know(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
@@ -118,7 +119,7 @@ def parse_text(text: str) -> dict:
         for ind, item in raw:
             doc["flat"].append(item)
             if ind == base or not doc["goals"]:
-                doc["goals"].append(dict(item, tasks=[]))
+                doc["goals"].append(dict(item, num=len(doc["goals"]) + 1, tasks=[]))
             else:
                 doc["goals"][-1]["tasks"].append(item)
     return doc
@@ -193,8 +194,11 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
             sub_ov = len(f"+{len(subs) - 10}") if len(subs) > 10 else 0
             sub_str = f"  {ticks(subs, 10)} {DIM}{sd}/{len(subs)}{RESET}"
             sub_len = 3 + min(len(subs), 10) + sub_ov + len(f"{sd}/{len(subs)}")
-        gt = trunc(g["title"], max(12, safe_w - 4 - sub_len))
-        body.append(f"  {gc}{gg}{RESET} {BOLD + gt + RESET if g in active else gt}{sub_str}")
+        num_prefix = f"{g['num']}. "
+        clean_title = LEAD_NUM_RE.sub("", g["title"])
+        gt = trunc(clean_title, max(12, safe_w - 4 - len(num_prefix) - sub_len))
+        num_styled = f"{DIM}{num_prefix}{RESET}"
+        body.append(f"  {gc}{gg}{RESET} {num_styled}{BOLD + gt + RESET if g in active else gt}{sub_str}")
 
         if subs and (g in active or (not active and idx == 0)):
             open_subs = [t for t in subs if is_active(t["status"])] + [t for t in subs if t["status"] == "pending"]
@@ -350,7 +354,7 @@ def summarize(rel: str, doc: dict) -> str:
     lines = [f"Goal ({rel}, {done}/{len(goals)} done): {stmt}" if stmt else f"Active goals in `{rel}` ({done}/{len(goals)} done):"]
     for g in goals:
         if g["status"] not in ("done", "skipped") and len(lines) < 13:
-            lines.append(f"- {MARKS[g['status']]} {g['title']}")
+            lines.append(f"- {MARKS[g['status']]} {g['num']}. {LEAD_NUM_RE.sub('', g['title'])}")
             for t in g["tasks"]:
                 if t["status"] not in ("done", "skipped") and len(lines) < 13:
                     lines.append(f"  - {MARKS[t['status']]} {t['title']}")

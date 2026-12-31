@@ -34,7 +34,7 @@ Antigravity CLI renders this below your default status bar, capped at five lines
 
 ```text
 goals.md  ✓▸◻  1/3  │ Find metastable steering states at layer 16 and verify they stay coherent…
-  ▸ Map metastable directions across layers 12-20  ✓▸◻ 1/3
+  ▸ 2. Map metastable directions across layers 12-20  ✓▸◻ 1/3
     ▸ Sweep layer 16 steering alpha
   ? Needs you: include layer 20 too? (default: finish layer 16 first)
   i You should know: (from task-verifier) baseline used greedy decoding while sweep used temp 0.7.

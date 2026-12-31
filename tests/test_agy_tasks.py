@@ -40,10 +40,17 @@ class TestAgyTasks(unittest.TestCase):
                 self.assertLessEqual(len(lines), 5)
                 for ln in lines:
                     self.assertLessEqual(len(ANSI_RE.sub("", ln)), width - 2, f"clipped at w={width}: {ln!r}")
-            for want in ("\033]8;;file://", "Verify layer 16", "Sub wip", "Needs you:", "You should know:"):
-                self.assertIn(want, out)
+            plain = ANSI_RE.sub("", out)
+            self.assertIn("\033]8;;file://", out)
+            for want in ("Verify layer 16", "2. Active goal", "Sub wip", "Needs you:", "You should know:"):
+                self.assertIn(want, plain)
             for nope in ("Done", "Sub done", "Fenced", "Ignored"):
-                self.assertNotIn(nope, out)
+                self.assertNotIn(nope, plain)
+            # Numbered markdown checklists `1. [ ]` also parse cleanly without double numbering
+            p.write_text("1. [x] First\n2. [/] Second goal\n  - [ ] Sub\n", encoding="utf-8")
+            num_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))
+            self.assertIn("2. Second goal", num_plain)
+            self.assertNotIn("2. 2.", num_plain)
             # Weird/unparseable non-empty file -> quiet clickable hint instead of crashing or silent blank
             p.write_text("## Log\nonly log text\n", encoding="utf-8")
             bad = run("statusline", {"cwd": td, "terminal_width": 100})
