@@ -110,8 +110,8 @@ def render(label: str, doc: dict, width: int, link_path: Path) -> list[str]:
             open_subs = [t for t in subs if is_active(t["status"])] + [
                 t for t in subs if t["status"] == "pending"
             ]
-            # Leave 1 slot if another goal or overflow line needs space
-            reserve = 1 if remaining_goals > 0 else 0
+            # Prioritize showing the active subtask over a later pending goal when budget is tight (<=2)
+            reserve = 1 if (remaining_goals > 0 and body_budget >= 3) else 0
             room = min(MAX_SUBTASKS, max(0, body_budget - len(body) - reserve))
             for t in open_subs[:room]:
                 tg, tc = GLYPHS.get(t["status"], GLYPHS["pending"])
@@ -119,10 +119,9 @@ def render(label: str, doc: dict, width: int, link_path: Path) -> list[str]:
                 style = BOLD if t["status"] == "in_progress" else DIM
                 body.append(f"    {tc}{tg}{RESET} {style}{tt}{RESET}")
 
-    # If some open goals did not fit, show compact overflow note in the last body slot
     shown_goals = sum(1 for ln in body if ln.startswith("  ") and not ln.startswith("    "))
     hidden_goals = len(ordered) - shown_goals
-    if hidden_goals > 0 and body_budget > 0:
+    if hidden_goals > 0 and body_budget >= 3:
         more_line = f"  {DIM}+{hidden_goals} more{RESET}"
         if len(body) < body_budget:
             body.append(more_line)
