@@ -99,6 +99,19 @@ class TestAgyGoals(unittest.TestCase):
             for want in ("1. G1", "2. G2", "→ Now: running Vast Step 2", "You should know: fixed dose 0.32"):
                 self.assertIn(want, cc_plain)
 
+            # All three footer lines (Now + Needs you + You should know) all render together without dropping Now
+            p.write_text(
+                "# Goal\nFour goals.\n\n"
+                "1. [/] G1\n  - [/] S1a\n"
+                "2. [ ] G2\n\n"
+                "## Log\n- Now: running Turn 7\n- Needs you: push v1.5 now?\n- You should know: fixed dose 0.32\n",
+                encoding="utf-8",
+            )
+            all3_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))
+            self.assertEqual(len(all3_plain.strip().splitlines()), 5)
+            for want in ("1. G1", "→ Now: running Turn 7", "Needs you: push v1.5 now?", "You should know: fixed dose 0.32"):
+                self.assertIn(want, all3_plain)
+
             # Numbered checklist, unparseable file, and -[] typo
             p.write_text("1. [x] First\n2. [/] Second goal\n  - [ ] Sub\n", encoding="utf-8")
             num_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))
@@ -147,16 +160,39 @@ class TestAgyGoals(unittest.TestCase):
             self.assertEqual(ptu("User goal.", "Rewritten.")["decision"], "deny")
             self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "deny")
 
-            # Real task-verifier PASS unlocks duplicate [x]; code edit re-locks it
+            # Real task-verifier PASS unlocks duplicate [x]; code edit re-locks it; YSK is gated to task-verifier
+            self.assertEqual(ptu("Draft note.", "Draft note.\n- You should know: agent made this up")["decision"], "deny")
             tr.write_text("\n".join([
                 json.dumps({"type": "PLANNER_RESPONSE", "source": "MODEL", "tool_calls": [{"name": "invoke_subagent", "args": {"TypeName": '"task-verifier"'}}]}),
                 json.dumps({"type": "GENERIC", "source": "MODEL", "content": '{"conversationId": "abc123"}'}),
-                json.dumps({"type": "SYSTEM_MESSAGE", "source": "SYSTEM", "content": "[Message] sender=abc123 content=VERDICT: PASS\nCHECKS:\n- a.py: ok"}),
+                # >1 MB filler between invoke_subagent and reused verifier reply to test full-file streaming
+                json.dumps({"type": "GENERIC", "source": "MODEL", "content": "x" * (1100 * 1024)}),
+                json.dumps({"type": "SYSTEM_MESSAGE", "source": "SYSTEM", "content": "[Message] sender=abc123 content=VERDICT: PASS\nCHECKS:\n- a.py: ok\nYOU SHOULD KNOW: fixed dose 0.32"}),
             ]) + "\n", encoding="utf-8")
             self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "allow")
+            self.assertEqual(ptu("Draft note.", "Draft note.\n- You should know: fixed dose 0.32")["decision"], "allow")
             with tr.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"type": "PLANNER_RESPONSE", "source": "MODEL", "tool_calls": [{"name": "edit_file", "args": {"Path": '"/tmp/x.py"'}}]}) + "\n")
             self.assertEqual(ptu("- [/] Dup goal", "- [x] Dup goal")["decision"], "deny")
+
+            # Deleting/clearing a resolved You should know: is always allowed, even with empty transcript
+            tr.write_text("", encoding="utf-8")
+            gm.write_text(gm.read_text() + "\n## Log\n- You should know: old caveat\n", encoding="utf-8")
+            self.assertEqual(ptu("- You should know: old caveat", "")["decision"], "allow")
+
+            # New goal file via write_file cannot fabricate You should know:, unless carried forward from -v1.md
+            gdir = d / ".agents/goals"
+            gdir.mkdir(parents=True)
+            v1 = gdir / "abc123-v1.md"
+            v1.write_text("# Goal\nV1.\n\n1. [/] G1\n\n## Log\n- You should know: verified caveat\n", encoding="utf-8")
+            v2 = gdir / "abc123-v2.md"
+            self.assertEqual(json.loads(run("hook", {"hookEventName": "PreToolUse", "transcriptPath": str(tr), "toolCall": {"name": "write_file", "args": {"Path": str(v2), "Content": "# Goal\nV2.\n\n1. [/] G1\n\n## Log\n- You should know: fabricated\n"}}}) )["decision"], "deny")
+            self.assertEqual(json.loads(run("hook", {"hookEventName": "PreToolUse", "transcriptPath": str(tr), "toolCall": {"name": "write_file", "args": {"Path": str(v2), "Content": "# Goal\nV2.\n\n1. [/] G1\n\n## Log\n- You should know: verified caveat\n"}}}) )["decision"], "allow")
+
+            # Oversized goal file (>10 KB) gets a gentle bloat hint on PreInvocation and caps long lines
+            gm.write_text(gm.read_text() + "\n" + ("- 2027-01-01: " + "verbose log " * 40 + "\n") * 25, encoding="utf-8")
+            big_p = json.loads(run("hook", {"hookEventName": "PreInvocation", "invocationNum": 0, "initialNumSteps": 40, "cwd": td, "workspacePaths": [td], "conversationId": "c", "artifactDirectoryPath": str(art)}))
+            self.assertIn("keep `## Log` to 1-line dated pointers", big_p["injectSteps"][0]["systemMessage"]["systemMessage"])
 
             # PostToolUse records stepIdx so creating goals.md mid-session doesn't immediately trigger a stale reminder
             self.assertEqual(json.loads(run("hook", {"hookEventName": "PostToolUse", "conversationId": "c2", "stepIdx": 75, "artifactDirectoryPath": str(art), "toolCall": {"name": "write_file", "args": {"Path": str(gm)}}})), {})

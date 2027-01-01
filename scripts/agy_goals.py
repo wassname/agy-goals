@@ -41,8 +41,10 @@ NEEDS_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?needs\s+you(?:\*\*)?\s*:\s*(.+?
 YSK_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?you\s+should\s+know(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
 NOW_RE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?now(?:\*\*)?\s*:\s*(.+?)\s*$", re.I)
 VERDICT_PASS_RE = re.compile(r"(?:^|\n|content=)\s*(?:\*\*)?VERDICT\s*:\s*PASS(?:\*\*)?\b", re.I)
+VERDICT_YSK_RE = re.compile(r"(?:^|\n|content=)\s*(?:[-*]\s+)?(?:\*\*)?YOU\s+SHOULD\s+KNOW(?:\*\*)?\s*:\s*(.+)", re.I)
 CONV_ID_RE = re.compile(r'"conversationId"\s*:\s*"([a-f0-9-]+)"', re.I)
 SENDER_RE = re.compile(r"sender=([a-f0-9-]+)", re.I)
+EMPTY_YSK_TOKENS = {"", "none", "na", "nil", "omit", "nothing"}
 
 RESET, DIM, BOLD = "\033[0m", "\033[2m", "\033[1m"
 GLYPHS = {"done": ("✓", DIM), "in_progress": ("▸", BOLD), "blocked": ("!", BOLD), "failed": ("!", BOLD), "skipped": ("–", DIM), "pending": ("◻", DIM)}
@@ -139,7 +141,7 @@ def find_task_file(cwd: Path, stop: Path | None = None, conv_id: str = "") -> Pa
 def parse_text(text: str) -> dict:
     doc: dict = {
         "goal_statement": "", "goals": [], "flat": [],
-        "needs_you": "", "you_should_know": "", "now": "",
+        "needs_you": "", "you_should_know": "", "all_ysk": set(), "now": "",
         "paused": bool(PAUSED_RE.search(text)),
         "closed": bool(CLOSED_RE.search(text)),
         "result_mockup": "", "result_mockup_approved": False, "trap": "",
@@ -171,7 +173,10 @@ def parse_text(text: str) -> dict:
             doc["needs_you"] = strip_md(m.group(1))
             continue
         if m := YSK_RE.match(line):
-            doc["you_should_know"] = strip_md(m.group(1))
+            ysk_val = strip_md(m.group(1))
+            doc["you_should_know"] = ysk_val
+            if ysk_val:
+                doc["all_ysk"].add(ysk_val)
             continue
         if m := NOW_RE.match(line):
             doc["now"] = strip_md(m.group(1))
@@ -298,9 +303,9 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
         hdr += f"  {DIM}│{RESET} {trunc(stmt, safe_w - prefix_len - 5)}"
 
     ordered = active + pending
-    footer = ([now_line] if now_line and len(callouts) < 2 else []) + callouts
+    footer = ([now_line] if now_line else []) + callouts
     budget = max(0, MAX_TOTAL_LINES - 1 - len(footer))
-    if budget <= 2 and len(ordered) >= 2 and (now_line or len(active) >= 2):
+    if budget <= 1 or (budget <= 2 and len(ordered) >= 2 and (now_line or len(active) >= 2)):
         sub_cap = 0
     elif len(active) >= 2:
         sub_cap = 1
@@ -384,7 +389,7 @@ def _unquote(v: object) -> str:
     return s
 
 
-def verify_transcript_pass(transcript_path: str, conv_id: str) -> tuple[bool, str]:
+def scan_transcript(transcript_path: str, conv_id: str) -> tuple[bool, int, int, bool, str]:
     cands = []
     if transcript_path:
         cands.append(Path(transcript_path))
@@ -394,44 +399,61 @@ def verify_transcript_pass(transcript_path: str, conv_id: str) -> tuple[bool, st
         cands.append(Path.home() / ".gemini/antigravity-cli/brain" / conv_id / ".system_generated/logs/transcript.jsonl")
     p = next((c for c in cands if c.is_file()), None)
     if not p:
-        return False, "transcript.jsonl not found"
+        return False, -1, -1, False, "transcript.jsonl not found"
+
+    vids, awaiting, last_pass, last_edit, has_ysk = set(), 0, -1, -1, False
     try:
-        with p.open("rb") as fh:
-            if (sz := p.stat().st_size) > 1024 * 1024:
-                fh.seek(sz - 1024 * 1024)
-                fh.readline()
-            chunk = fh.read().decode("utf-8", errors="ignore")
+        with p.open("r", encoding="utf-8", errors="ignore") as fh:
+            for idx, line in enumerate(fh):
+                if not (
+                    "task-verifier" in line
+                    or (awaiting > 0 and "conversationId" in line)
+                    or "edit_file" in line
+                    or "write_file" in line
+                    or (vids and "SYSTEM_MESSAGE" in line)
+                ):
+                    continue
+                try:
+                    e = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                et, src = e.get("type") or "", e.get("source") or ""
+                if et == "PLANNER_RESPONSE":
+                    for tc in e.get("tool_calls") or []:
+                        n, a = tc.get("name") or "", tc.get("args") or {}
+                        if n == "invoke_subagent" and _unquote(a.get("TypeName")) == "task-verifier":
+                            awaiting += 1
+                        elif n in ("edit_file", "write_file") and (fp := _unquote(a.get("Path"))) and not is_goal_file(Path(fp)):
+                            last_edit = idx
+                elif et == "GENERIC" and awaiting > 0:
+                    if m := CONV_ID_RE.search(str(e.get("content") or "")):
+                        vids.add(m.group(1))
+                        awaiting -= 1
+                elif et == "SYSTEM_MESSAGE" and src == "SYSTEM" and vids:
+                    c = str(e.get("content") or "")
+                    if (ms := SENDER_RE.search(c)) and ms.group(1) in vids:
+                        if VERDICT_PASS_RE.search(c):
+                            last_pass = idx
+                        if (my := VERDICT_YSK_RE.search(c)) and re.sub(r"[\s().,—-]+", "", my.group(1)).lower() not in EMPTY_YSK_TOKENS:
+                            has_ysk = True
     except OSError:
-        return False, "could not read transcript.jsonl"
+        return False, -1, -1, False, "could not read transcript.jsonl"
+    return True, last_pass, last_edit, has_ysk, ""
 
-    vids, awaiting, last_pass, last_edit = set(), 0, -1, -1
-    for idx, line in enumerate(chunk.splitlines()):
-        try:
-            e = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        et, src = e.get("type") or "", e.get("source") or ""
-        if et == "PLANNER_RESPONSE":
-            for tc in e.get("tool_calls") or []:
-                n, a = tc.get("name") or "", tc.get("args") or {}
-                if n == "invoke_subagent" and _unquote(a.get("TypeName")) == "task-verifier":
-                    awaiting += 1
-                elif n in ("edit_file", "write_file") and (fp := _unquote(a.get("Path"))) and not is_goal_file(Path(fp)):
-                    last_edit = idx
-        elif et == "GENERIC" and awaiting > 0:
-            if m := CONV_ID_RE.search(str(e.get("content") or "")):
-                vids.add(m.group(1))
-                awaiting -= 1
-        elif et == "SYSTEM_MESSAGE" and src == "SYSTEM" and vids:
-            c = str(e.get("content") or "")
-            if (ms := SENDER_RE.search(c)) and ms.group(1) in vids and VERDICT_PASS_RE.search(c):
-                last_pass = idx
 
-    if last_pass < 0:
-        return False, "no task-verifier VERDICT: PASS found in transcript"
-    if last_edit > last_pass:
-        return False, "workspace files changed after last task-verifier PASS; re-run task-verifier"
-    return True, "verified"
+def _prior_version_has_ysk(path: Path, ysk: str) -> bool:
+    m = SESSION_GOAL_RE.match(path.name)
+    if not (m and path.parent.name == "goals" and path.parent.is_dir()):
+        return False
+    prefix, ver = m.group(1).lower(), int(m.group(2))
+    try:
+        for p in path.parent.iterdir():
+            if (pm := SESSION_GOAL_RE.match(p.name)) and pm.group(1).lower() == prefix and int(pm.group(2)) < ver:
+                if ysk in parse_file(p)["all_ysk"]:
+                    return True
+    except OSError:
+        return False
+    return False
 
 
 def simulate_edit(tool: str, args: dict, before: str) -> str | None:
@@ -455,68 +477,102 @@ def pre_tool_use(payload: dict) -> dict:
     if tool not in ("edit_file", "write_file") or not isinstance(raw := args.get("Path"), str):
         return {"decision": "allow"}
     path = Path(raw)
-    if not is_goal_file(path) or not path.is_file():
+    if not is_goal_file(path):
         return {"decision": "allow"}
-    try:
-        before_text = path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return {"decision": "allow"}
+    existed = path.is_file()
+    if existed:
+        try:
+            before_text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return {"decision": "allow"}
+    else:
+        before_text = ""
     if (after_text := simulate_edit(tool, args, before_text)) is None:
         return {"decision": "allow"}
 
     b, a = parse_text(before_text), parse_text(after_text)
-    b_done = Counter(g["title"] for g in b["goals"] if g["status"] == "done")
-    a_done = Counter(g["title"] for g in a["goals"] if g["status"] == "done")
+    tr_path, conv_id = str(payload.get("transcriptPath") or ""), str(payload.get("conversationId") or "")
+    scan_cache: tuple[bool, int, int, bool, str] | None = None
 
-    if newly_done := [t for t, c in a_done.items() if c > b_done[t]]:
-        ok, why = verify_transcript_pass(str(payload.get("transcriptPath") or ""), str(payload.get("conversationId") or ""))
-        if not ok:
-            return {"decision": "deny", "reason": f"Cannot mark level-1 goal [x] ({'; '.join(newly_done[:2])}): {why}. Invoke read-only `task-verifier` to check git diff and cited files and return `VERDICT: PASS` first."}
+    def get_scan() -> tuple[bool, int, int, bool, str]:
+        nonlocal scan_cache
+        if scan_cache is None:
+            scan_cache = scan_transcript(tr_path, conv_id)
+        return scan_cache
 
-    stmt_changed = bool(b["goal_statement"]) and b["goal_statement"] != a["goal_statement"]
-    mockup_changed = bool(b["result_mockup"]) and b["result_mockup_approved"] and b["result_mockup"] != a["result_mockup"]
-    b_all, a_all = Counter(g["title"] for g in b["goals"]), Counter(g["title"] for g in a["goals"])
-    altered = [t for t, c in b_all.items() if a_all[t] < c]
-    if stmt_changed or mockup_changed or altered:
-        parts = (
-            (["edits `# Goal`"] if stmt_changed else [])
-            + (["edits approved `## Result mock-up`"] if mockup_changed else [])
-            + ([f"rewrites/removes level-1 goal(s): {'; '.join(altered[:2])}"] if altered else [])
-        )
-        return {
-            "decision": "deny",
-            "reason": (
-                f"Cannot modify user-owned section(s) in `{path.name}` ({' and '.join(parts)}). "
-                "Write proposed revisions under a `## Slop:` heading, create the next version (`<last6>-v2.md`) after user approval, "
-                "or ask the user to edit the file directly."
-            ),
-        }
+    if existed:
+        b_done = Counter(g["title"] for g in b["goals"] if g["status"] == "done")
+        a_done = Counter(g["title"] for g in a["goals"] if g["status"] == "done")
+        if newly_done := [t for t, c in a_done.items() if c > b_done[t]]:
+            found, last_pass, last_edit, _, err = get_scan()
+            if not found:
+                why = err
+            elif last_pass < 0:
+                why = "no task-verifier VERDICT: PASS found in transcript"
+            elif last_edit > last_pass:
+                why = "workspace files changed after last task-verifier PASS; re-run task-verifier"
+            else:
+                why = ""
+            if why:
+                return {"decision": "deny", "reason": f"Cannot mark level-1 goal [x] ({'; '.join(newly_done[:2])}): {why}. Invoke read-only `task-verifier` to check git diff and cited files and return `VERDICT: PASS` first."}
+
+        stmt_changed = bool(b["goal_statement"]) and b["goal_statement"] != a["goal_statement"]
+        mockup_changed = bool(b["result_mockup"]) and b["result_mockup_approved"] and b["result_mockup"] != a["result_mockup"]
+        b_all, a_all = Counter(g["title"] for g in b["goals"]), Counter(g["title"] for g in a["goals"])
+        altered = [t for t, c in b_all.items() if a_all[t] < c]
+        if stmt_changed or mockup_changed or altered:
+            parts = (
+                (["edits `# Goal`"] if stmt_changed else [])
+                + (["edits approved `## Result mock-up`"] if mockup_changed else [])
+                + ([f"rewrites/removes level-1 goal(s): {'; '.join(altered[:2])}"] if altered else [])
+            )
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"Cannot modify user-owned section(s) in `{path.name}` ({' and '.join(parts)}). "
+                    "Write proposed revisions under a `## Slop:` heading, create the next version (`<last6>-v2.md`) after user approval, "
+                    "or ask the user to edit the file directly."
+                ),
+            }
+
+    if new_ysk := [y for y in a["all_ysk"] if y not in b["all_ysk"]]:
+        found, _, _, has_ysk, _ = get_scan()
+        if not (found and has_ysk) and not all(_prior_version_has_ysk(path, y) for y in new_ysk):
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"Cannot write `You should know:` in `{path.name}` without a `task-verifier` `YOU SHOULD KNOW:` reply in the transcript. "
+                    "Put live status in `Now:`, open user decisions in `Needs you:`, or routine notes in a dated `## Log` line."
+                ),
+            }
     return {"decision": "allow"}
 
 
-def summarize(rel: str, doc: dict, include_mockup: bool = False) -> str:
+def summarize(rel: str, doc: dict, include_mockup: bool = False, file_bytes: int = 0) -> str:
     goals, stmt = doc["goals"], doc["goal_statement"]
     done = sum(1 for g in goals if g["status"] == "done")
     tag = " (paused)" if doc["paused"] else ""
-    lines = [f"Goal ({rel}{tag}, {done}/{len(goals)} done): {stmt}" if stmt else f"Active goals in `{rel}`{tag} ({done}/{len(goals)} done):"]
+    lines = [f"Goal ({rel}{tag}, {done}/{len(goals)} done): {trunc(stmt, 200)}" if stmt else f"Active goals in `{rel}`{tag} ({done}/{len(goals)} done):"]
     for g in goals:
         if g["status"] not in ("done", "skipped") and len(lines) < 13:
-            lines.append(f"- {MARKS[g['status']]} {g['num']}. {LEAD_NUM_RE.sub('', g['title'])}")
+            lines.append(f"- {MARKS[g['status']]} {g['num']}. {trunc(LEAD_NUM_RE.sub('', g['title']), 140)}")
             for t in g["tasks"]:
                 if t["status"] not in ("done", "skipped") and len(lines) < 13:
-                    lines.append(f"  - {MARKS[t['status']]} {t['title']}")
+                    lines.append(f"  - {MARKS[t['status']]} {trunc(t['title'], 140)}")
     if doc["trap"]:
-        trap_lines = doc["trap"].splitlines()[:4]
+        trap_lines = [trunc(ln, 160) for ln in doc["trap"].splitlines()[:4]]
         lines.append("Could look done without being done:\n" + "\n".join(trap_lines))
     if include_mockup and doc["result_mockup"]:
         m_lines = doc["result_mockup"].splitlines()[:12]
         lines.append("Result mock-up:\n" + "\n".join(m_lines) + ("\n..." if len(doc["result_mockup"].splitlines()) > 12 else ""))
     if doc["now"]:
-        lines.append(f"Now: {doc['now']}")
+        lines.append(f"Now: {trunc(doc['now'], 180)}")
     if doc["needs_you"]:
-        lines.append(f"Needs you: {doc['needs_you']}")
+        lines.append(f"Needs you: {trunc(doc['needs_you'], 180)}")
     if doc["you_should_know"]:
-        lines.append(f"You should know: {doc['you_should_know']}")
+        lines.append(f"You should know: {trunc(doc['you_should_know'], 180)}")
+    if file_bytes > 10_000:
+        lines.append(f"Note: `{rel}` is {file_bytes // 1024} KB — keep `## Log` to 1-line dated pointers (put detailed reports in a journal/report file) and clear resolved `You should know:` / `Needs you:` lines.")
     return "\n".join(lines)
 
 
@@ -611,7 +667,8 @@ def cmd_hook() -> int:
         st[cid] = {"path": tf_str, "mtime_ns": mtime, "step_idx": step}
         save_st(st)
         prefix = f"`{rel}` was edited (if by the user, their text stands). " if changed else "Step back and check the goal. "
-        return emit({"injectSteps": [{"systemMessage": {"systemMessage": prefix + summarize(rel, doc, include_mockup=changed)}}]})
+        file_bytes = tf.stat().st_size if tf.is_file() else 0
+        return emit({"injectSteps": [{"systemMessage": {"systemMessage": prefix + summarize(rel, doc, include_mockup=changed, file_bytes=file_bytes)}}]})
 
     if ev == "Stop" and (not doc["paused"]) and in_prog and not payload.get("continuationActive") and payload.get("terminationReason") == "NO_TOOL_CALL" and payload.get("fullyIdle") is not False:
         return emit({"decision": "continue", "reason": f"`{rel}` still has in-progress item(s): {'; '.join(i['title'] for i in in_prog[:3])}. If a background job or subagent will wake you, name it and stop. If waiting on the user, add `Needs you: <question> (default: ...)` and act on your default. Otherwise take the next step or update `{rel}` (`[x]`, `[!]`, or `[ ]`)."})

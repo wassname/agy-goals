@@ -83,7 +83,7 @@ You can also edit `# Goal`, approved `## Result mock-up`, or top-level checkboxe
 
 Sections prefixed with `## Slop:` (for example `## Slop: Notes`) hold unapproved agent drafts. Agents can edit `## Slop:` sections freely, and removing the `Slop:` prefix approves a section and locks it under `PreToolUse`.
 
-When an agent tries to mark a top-level outcome `[x]`, `PreToolUse` denies the edit until the read-only `task-verifier` subagent inspects `git diff` and cited files and returns `VERDICT: PASS`. If `task-verifier` flags a real risk or shortcut in a `YOU SHOULD KNOW:` line, the agent copies it into `## Log` so it surfaces in the status bar.
+When an agent tries to mark a top-level outcome `[x]`, `PreToolUse` denies the edit until the read-only `task-verifier` subagent inspects `git diff` and cited files and returns `VERDICT: PASS`. `You should know:` callouts are also gated by `PreToolUse` to caveats actually emitted by `task-verifier` (or carried forward from an earlier plan version), so routine agent notes stay in `Now:` or `## Log`.
 
 For unattended loops, pair a goal file with Antigravity's built-in `/schedule` or `/goal` commands.
 
@@ -96,7 +96,7 @@ When looking for a goal file, the plugin checks your current directory and walks
 
 Keep the first paragraph under `# Goal` to one short sentence (about 80 characters) so it fits cleanly on the header line; longer constraints belong in a second paragraph below it. Top-level numbered checkboxes (`1. [ ]`, or `- [ ]`) state observable end-states (what is true when the work finishes). Indented checkboxes (`  - [ ]`) hold concrete tasks to reach each outcome.
 
-Optional sections (`## Result mock-up`, `## Could look done without being done`, `## Slop:*`, `## Log`, and `## Appendix`) stay hidden from the five-line widget while remaining visible to the agent and `task-verifier`. Inside `## Log`, a `Now: <step>` line displays live as `→ Now:` in the status bar (yielding only when both `Needs you:` and `You should know:` are active), and `Needs you:` and `You should know:` lines display as callouts.
+Optional sections (`## Result mock-up`, `## Could look done without being done`, `## Slop:*`, `## Log`, and `## Appendix`) stay hidden from the five-line widget while remaining visible to the agent and `task-verifier`. Inside `## Log`, `Now: <step>` displays live as `→ Now:` in the status bar alongside `Needs you:` and verifier-only `You should know:` callouts. Keep `## Log` to dated one-line pointers so the file stays compact.
 
 Checkbox glyphs in the status bar: `[ ]` open (`◻`), `[/]` active (`▸`), `[x]` done (`✓`), `[!]` blocked (`!`), `[-]` skipped (`–`).
 

@@ -13,8 +13,8 @@ Skip straight to writing if the user already gave concrete outcomes or asks to s
 
 1. **Read-only orient**: Inspect relevant repo files first so your draft and questions are grounded. Do not edit project files yet.
 2. **Propose outcomes, not activities**: Present a short draft in chat:
-   - `GOAL`: one short plain sentence (~80 chars) in the user's words as the first paragraph under `# Goal` so it fits cleanly in the 1-line status-bar header; put longer constraints, judging details, or budget limits in a second paragraph below it.
-   - `LEVEL-1 END-STATES`: 1–4 short (~60–90 char) numbered observable outcomes (what is true when done, not tasks to run; put flags, job IDs, and details in `## Log`).
+   - `GOAL`: one short plain sentence (**<= 75 chars**) in the user's words as the first paragraph under `# Goal` so it fits unclipped in the 1-line status-bar header; put longer constraints, judging details, or budget limits in a second paragraph below it.
+   - `LEVEL-1 END-STATES`: 1–4 short (**<= 75 chars**) numbered observable outcomes (what is true when done, not tasks to run; keep sub-tasks to 1 short phrase ~60–90 chars and `## Log` to 1-line dated pointers so the whole file stays under ~60 lines / ~5 KB).
    - `RESULT MOCK-UP` (when output shape matters): 10–20 lines with placeholders showing how working, not working, and unclear results read. Every line and column must earn its ink (Tufte): a table is often best for comparing runs, paired with the direct answer to the question and how we know (why the table means what it says). Whenever using a table, follow `markdown-tables`: key in column 1, one clear primary metric in column 2 (one comparable number per cell, direction arrow glued to header, bold best), rows ranked best-first, and a short caption below explaining what the metric measures and how we know.
    - `COULD LOOK DONE WITHOUT BEING DONE`: the subtle failure or proxy hack to reject.
 3. **Grill with `ask_question` (1–2 rounds, at most 4 questions)**: Ask only consequential questions that change the **outcome, judging bar, scope, or spend/compute**, each with a `(Recommended)` default. If relevant user skills clearly fit, include a multi-select question for which skills to apply at which stage. Settle routine implementation choices yourself; never ask how to loop or when to stop.
@@ -55,7 +55,7 @@ Extra context or constraints can live in a second paragraph here (read by the ag
 
 Checkboxes: `[ ]` open · `[/]` active · `[x]` verified done · `[!]` blocked · `[-]` skipped.
 
-`## Slop:` sections hold unapproved agent drafts and never outrank `# Goal`, `## Result mock-up`, or user messages; removing `Slop:` approves a section (and locks it under `PreToolUse`). Everything under `## Result mock-up`, `## Could look done without being done`, `## Slop:*`, `## Log`, or `## Appendix` stays hidden from the 5-line widget, while `Now:`, `Needs you:`, and `You should know:` surface cleanly in the bar.
+`## Slop:` sections hold unapproved agent drafts and never outrank `# Goal`, `## Result mock-up`, or user messages; removing `Slop:` approves a section (and locks it under `PreToolUse`). Everything under `## Result mock-up`, `## Could look done without being done`, `## Slop:*`, `## Log`, or `## Appendix` stays hidden from the 5-line widget, while `Now:`, `Needs you:`, and `You should know:` surface cleanly in the bar. Keep `## Log` strictly to 1-line dated pointers (put multi-line results in `RESEARCH_JOURNAL.md` or `slop/`), keep `Now:` to ~80 chars replaced in place, only write `You should know:` when emitted by `task-verifier` (enforced by `PreToolUse`), and clear resolved `You should know:` / `Needs you:` lines so they don't go stale.
 
 ## Other actions (plain English or `/agy-goals:goals ...`)
 
