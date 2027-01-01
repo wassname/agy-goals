@@ -96,7 +96,7 @@ When looking for a goal file, the plugin checks your current directory and walks
 
 Keep the first paragraph under `# Goal` to one short sentence (about 80 characters) so it fits cleanly on the header line; longer constraints belong in a second paragraph below it. Top-level numbered checkboxes (`1. [ ]`, or `- [ ]`) state observable end-states (what is true when the work finishes). Indented checkboxes (`  - [ ]`) hold concrete tasks to reach each outcome.
 
-Optional sections (`## Result mock-up`, `## Could look done without being done`, `## Slop:*`, `## Log`, and `## Appendix`) stay hidden from the five-line widget while remaining visible to the agent and `task-verifier`. Inside `## Log`, a `Now: <step>` line displays as `→ Now:` when no subtask is active, and `Needs you:` and `You should know:` lines display as callouts.
+Optional sections (`## Result mock-up`, `## Could look done without being done`, `## Slop:*`, `## Log`, and `## Appendix`) stay hidden from the five-line widget while remaining visible to the agent and `task-verifier`. Inside `## Log`, a `Now: <step>` line displays live as `→ Now:` in the status bar (yielding only when both `Needs you:` and `You should know:` are active), and `Needs you:` and `You should know:` lines display as callouts.
 
 Checkbox glyphs in the status bar: `[ ]` open (`◻`), `[/]` active (`▸`), `[x]` done (`✓`), `[!]` blocked (`!`), `[-]` skipped (`–`).
 

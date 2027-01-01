@@ -297,11 +297,16 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
     if stmt and safe_w - prefix_len > 14:
         hdr += f"  {DIM}│{RESET} {trunc(stmt, safe_w - prefix_len - 5)}"
 
-    budget = max(0, MAX_TOTAL_LINES - 1 - len(callouts))
-    sub_cap = 1 if len(active) >= 2 else MAX_SUBTASKS
-    body_items: list[tuple[bool, str]] = []
-    printed_sub = False
     ordered = active + pending
+    footer = ([now_line] if now_line and len(callouts) < 2 else []) + callouts
+    budget = max(0, MAX_TOTAL_LINES - 1 - len(footer))
+    if budget <= 2 and len(ordered) >= 2 and (now_line or len(active) >= 2):
+        sub_cap = 0
+    elif len(active) >= 2:
+        sub_cap = 1
+    else:
+        sub_cap = MAX_SUBTASKS
+    body_items: list[tuple[bool, str]] = []
     for idx, g in enumerate(ordered):
         if len(body_items) >= budget:
             break
@@ -317,14 +322,13 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
         gt = trunc(LEAD_NUM_RE.sub("", g["title"]), max(12, safe_w - 4 - len(num_prefix) - sub_len))
         body_items.append((True, f"  {gc}{gg}{RESET} {DIM}{num_prefix}{RESET}{BOLD + gt + RESET if g in active else gt}{sub_str}"))
 
-        if subs and (g in active or (not active and idx == 0)):
+        if subs and sub_cap > 0 and (g in active or (not active and idx == 0)):
             open_subs = [t for t in subs if is_active(t["status"])] + [t for t in subs if t["status"] == "pending"]
             reserve = 1 if (len(ordered) - idx - 1 > 0 and budget >= 3) else 0
             for t in open_subs[: min(sub_cap, max(0, budget - len(body_items) - reserve))]:
                 tg, tc = GLYPHS[t["status"]]
                 style = BOLD if t["status"] == "in_progress" else DIM
                 body_items.append((False, f"    {tc}{tg}{RESET} {style}{trunc(t['title'], max(12, safe_w - 6))}{RESET}"))
-                printed_sub = True
 
     hidden = len(ordered) - sum(1 for is_g, _ in body_items if is_g)
     if hidden > 0 and budget >= 3:
@@ -333,10 +337,8 @@ def render_statusline(label: str, doc: dict, width: int, path: Path) -> list[str
             if popped_is_g:
                 hidden += 1
         body_items.append((False, f"  {DIM}+{hidden} more{RESET}"))
-    elif now_line and not printed_sub and len(body_items) < budget:
-        body_items.append((False, now_line))
 
-    return ([hdr] + [ln for _, ln in body_items] + callouts)[:MAX_TOTAL_LINES]
+    return ([hdr] + [ln for _, ln in body_items] + footer)[:MAX_TOTAL_LINES]
 
 
 def display_label(task_file: Path, cwd: Path) -> str:

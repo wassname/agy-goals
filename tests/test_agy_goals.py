@@ -72,6 +72,33 @@ class TestAgyGoals(unittest.TestCase):
                 self.assertIn(want, m_plain)
             self.assertNotIn("S1b", m_plain)
 
+            # Now: surfaces even when subtasks are active (unless both Needs you & You should know fill footer)
+            p.write_text(
+                "# Goal\nDreamer goal.\n\n"
+                "1. [/] G1\n  - [/] S1a\n  - [ ] S1b\n"
+                "2. [ ] G2\n3. [ ] G3\n\n"
+                "## Log\n- Now: following pueue 3531\n",
+                encoding="utf-8",
+            )
+            now_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))
+            self.assertLessEqual(len(now_plain.strip().splitlines()), 5)
+            for want in ("1. G1", "S1a", "+2 more", "→ Now: following pueue 3531"):
+                self.assertIn(want, now_plain)
+
+            # Two active goals + Now: + You should know: fits cleanly in 5 lines showing G1, G2, Now, and YSK
+            p.write_text(
+                "# Goal\nFour goals.\n\n"
+                "1. [/] G1\n  - [/] S1a\n"
+                "2. [/] G2\n  - [/] S2a\n"
+                "3. [x] G3\n4. [ ] G4\n\n"
+                "## Log\n- Now: running Vast Step 2\n- You should know: fixed dose 0.32\n",
+                encoding="utf-8",
+            )
+            cc_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))
+            self.assertLessEqual(len(cc_plain.strip().splitlines()), 5)
+            for want in ("1. G1", "2. G2", "→ Now: running Vast Step 2", "You should know: fixed dose 0.32"):
+                self.assertIn(want, cc_plain)
+
             # Numbered checklist, unparseable file, and -[] typo
             p.write_text("1. [x] First\n2. [/] Second goal\n  - [ ] Sub\n", encoding="utf-8")
             num_plain = ANSI_RE.sub("", run("statusline", {"cwd": td, "terminal_width": 100}))

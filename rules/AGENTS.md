@@ -4,10 +4,10 @@ When a session goal file (`.agents/goals/<last6>-v<N>.md`, using the last 6 char
 
 Structure (rendered live in the CLI status bar):
 - `# Goal` first paragraph: one short plain sentence (~80 chars) stating the user's end-state so it fits on one status-bar line; put longer constraints or context in a second paragraph below it.
-- Level-1 numbered checkboxes (`1. [ ]`, `2. [ ]`): observable user outcomes / end-states — what is true when done, not activities (e.g., "eval harness passes spot-checks with no remaining bugs", not "set up eval harness").
-- Indented checkboxes (`  - [ ]`): concrete tasks / actions to reach that outcome.
-- Optional hidden sections read by agent and verifier: `## Result mock-up` (user-approved), `## Could look done without being done`, `## Slop: Notes` (agent drafts; never outrank `# Goal` or user messages), and `## Log` / `## Appendix` (dated 1-line evidence links).
-- Optional callouts surfaced in the status bar: `Now: <current step>` (shown when no subtask is active), `Needs you: <question> (default: <what you act on>)`, and `You should know: <real tradeoff or risk>` (copied verbatim when `task-verifier` flags one; never routine status notes).
+- Level-1 numbered checkboxes (`1. [ ]`, `2. [ ]`): short (~60–90 char) observable user outcomes / end-states — what is true when done, not activities (e.g., "eval harness passes spot-checks with no remaining bugs", not "set up eval harness").
+- Indented checkboxes (`  - [ ]`): concise concrete tasks to reach that outcome (keep job IDs, flags, and file paths in `## Log` rather than stuffing long paragraphs into checkboxes).
+- Optional hidden sections read by agent and verifier: `## Result mock-up` (user-approved; every line/column earns its ink per Tufte, tables paired with the answer/how we know + `markdown-tables` caption), `## Could look done without being done`, `## Slop: Notes` (agent drafts; never outrank `# Goal` or user messages), and `## Log` / `## Appendix` (dated 1-line evidence links).
+- Optional callouts surfaced in the status bar (put under `## Log`): `Now: <current step>` (short live line always shown in the bar unless both callouts below are active; replace in place), `Needs you: <question> (default: <what you act on>)`, and `You should know: <real tradeoff or risk>` (copied verbatim when `task-verifier` flags one; never routine status notes).
 - Toggles: `<!-- paused -->` silences `Stop` nudges and periodic reminders while keeping `(paused)` visible; `<!-- closed -->` clears the status bar and hooks while preserving the saved plan file.
 
 Checkboxes: `[ ]` open · `[/]` active (1–2) · `[x]` verified done · `[!]` blocked · `[-]` skipped.
